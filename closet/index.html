@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Storage Closet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f4f0; --card:#fff; --ink:#1c1c1a; --muted:#6b6a64; --line:#e4e2db;
+    --accent:#2f5d50; --accent-soft:#e3eeea; --in:#2e7d4f; --in-soft:#e2f2e8;
+    --out:#b45309; --out-soft:#fbeedd; --move:#3b5bab; --move-soft:#e4eafa; --adj:#7a3fa0; --adj-soft:#f1e6f7; --danger:#b42318; --danger-soft:#fde8e6;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
+  button,input,select,textarea{font:inherit;color:inherit}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+  .wrap{max-width:980px;margin:0 auto;padding:0 16px}
+  .top{display:flex;align-items:center;gap:10px;padding:14px 0 10px;flex-wrap:wrap}
+  h1{font-size:20px;margin:0;font-weight:700;letter-spacing:-.01em;flex:1}
+  .who{font-size:13px;color:var(--muted)} .who button{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-weight:600}
+  .tabs{display:flex;gap:4px;padding-bottom:10px;overflow-x:auto}
+  .tab{border:0;background:transparent;padding:7px 14px;border-radius:999px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap}
+  .tab.on{background:var(--ink);color:#fff}
+  .btn{border:1px solid var(--line);background:var(--card);padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:500;white-space:nowrap}
+  .btn:hover{border-color:#cfccc2}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.in{background:var(--in-soft);border-color:transparent;color:var(--in)}
+  .btn.out{background:var(--out-soft);border-color:transparent;color:var(--out)}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn.danger{color:var(--danger)}
+  .btn.sm{padding:5px 10px;font-size:13px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;padding:14px 0}
+  .filters input[type=search]{flex:1;min-width:200px}
+  input,select,textarea{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 12px;outline:none;width:100%}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .filters select{width:auto}
+  .group-h{display:flex;align-items:center;gap:8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;margin:18px 2px 8px}
+  .group-h span{flex:1}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;display:grid;grid-template-columns:1fr auto;gap:6px 16px;margin-bottom:8px}
+  .item.empty{opacity:.6}
+  .item.focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .name{font-weight:600;font-size:16px}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--muted);font-size:13.5px;align-items:center}
+  .chip{display:inline-block;background:var(--accent-soft);color:var(--accent);padding:2px 9px;border-radius:999px;font-weight:500;font-size:12.5px}
+  .loc{display:inline-flex;align-items:center;gap:4px;color:var(--ink);font-weight:500}
+  .loc svg{width:14px;height:14px;color:var(--accent)}
+  .qty{grid-row:1 / span 2;grid-column:2;text-align:right;align-self:center}
+  .qty b{display:block;font-size:26px;font-weight:700;line-height:1}
+  .qty span{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .notes{grid-column:1 / -1;color:var(--muted);font-size:13.5px}
+  .actions{grid-column:1 / -1;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .hist{grid-column:1 / -1;border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+  .log-row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:9px 0;border-bottom:1px solid var(--line)}
+  .log-row:last-child{border-bottom:0}
+  .badge{font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:6px;text-transform:uppercase;letter-spacing:.04em;min-width:52px;text-align:center}
+  .badge.in{background:var(--in-soft);color:var(--in)} .badge.out{background:var(--out-soft);color:var(--out)} .badge.move{background:var(--move-soft);color:var(--move)} .badge.adjust{background:var(--adj-soft);color:var(--adj)}
+  .log-main{font-size:14px} .log-sub{font-size:12.5px;color:var(--muted)}
+  .when{font-size:12.5px;color:var(--muted);text-align:right;white-space:nowrap}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:4px 16px;margin:14px 0}
+  .panel h3{font-size:14px;margin:12px 0 4px}
+  .empty-state{text-align:center;color:var(--muted);padding:48px 16px}
+  .empty-state b{display:block;color:var(--ink);font-size:16px;margin-bottom:6px}
+  .notice{background:#fff8e6;border:1px solid #f1dfa8;color:#7a5a00;padding:10px 14px;border-radius:10px;margin:14px 0;font-size:14px}
+  .notice.bad{background:var(--danger-soft);border-color:#f5c2bd;color:var(--danger)}
+  .stats{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:13px;padding-bottom:2px}
+  .stats b{color:var(--ink)}
+  .code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted);letter-spacing:.06em}
+  .scan-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--accent-soft);color:var(--accent);padding:10px 14px;border-radius:10px;margin-top:14px;font-weight:500;font-size:14px;flex-wrap:wrap}
+  .out-banner{background:var(--out-soft);color:var(--out)}
+  .qr-box{display:flex;justify-content:center;padding:10px 0;min-height:120px;align-items:center}
+  .qr-box svg{width:200px;height:200px}
+  .count-row{display:grid;grid-template-columns:1fr 70px 90px auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .count-row:last-child{border-bottom:0}
+  .count-row input{padding:7px 8px;text-align:center}
+  .count-row .exp{text-align:center;font-weight:600}
+  .count-row .exp small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+  .diff-neg{color:var(--danger);font-weight:600} .diff-pos{color:var(--in);font-weight:600}
+  /* login */
+  .login{max-width:380px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .login h1{margin-bottom:4px}
+  /* modal */
+  .scrim{position:fixed;inset:0;background:rgba(20,20,18,.4);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+  @media(min-width:600px){.scrim{align-items:center}}
+  .modal{background:var(--card);width:100%;max-width:440px;border-radius:16px 16px 0 0;padding:20px;max-height:92vh;overflow:auto}
+  @media(min-width:600px){.modal{border-radius:16px}}
+  .modal h2{margin:0 0 4px;font-size:18px}
+  .sub{color:var(--muted);font-size:13.5px;margin-bottom:14px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+  .hint{font-size:12px;color:var(--muted);margin-top:4px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .err{color:var(--danger);font-size:13px;margin-top:6px;min-height:1em}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  @media(max-width:520px){ .actions .btn{flex:1} .count-row{grid-template-columns:1fr 54px 70px; } .count-row .btn{grid-column:1 / -1} }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== config ===== */
+const SB_URL = 'https://iaxrqkoitrwurfxrxkfm.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlheHJxa29pdHJ3dXJmeHJ4a2ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNDkzNzMsImV4cCI6MjEwODYyNTM3M30.QeiKV7gdU-YKnRkKY_lFsjVKxIW78K9S9l5uKeRJgX4';
+const APP_URL = 'https://truaxamy2023.github.io/truax-schedule/closet/';
+const POLL_MS = 15000;
+
+/* ===== state ===== */
+const store = {
+  get(k){ try{ return localStorage.getItem('closet.'+k); }catch(_){ return null; } },
+  set(k,v){ try{ localStorage.setItem('closet.'+k, v); }catch(_){} },
+  del(k){ try{ localStorage.removeItem('closet.'+k); }catch(_){} }
+};
+const S = {
+  pass: store.get('pass') || '', me: store.get('name') || '',
+  items:[], log:[], loaded:false, status:'ok',
+  tab:'items', q:'', project:'', group:'project', showEmpty:false,
+  openHist:new Set(), focus:null, outMode:false, countFilter:'', countVals:{}
+};
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = v => String(v ?? '').trim().toLowerCase();
+const slug = v => norm(v).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2400); }
+
+/* ===== api ===== */
+async function rpc(fn, args){
+  let res;
+  try{
+    res = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
+      method:'POST',
+      headers:{'Content-Type':'application/json', apikey:SB_KEY, Authorization:'Bearer '+SB_KEY},
+      body: JSON.stringify(args)
+    });
+  }catch(_){ const e=new Error('Can’t reach the server — check your connection.'); e.offline=true; throw e; }
+  const text = await res.text();
+  let body=null; try{ body = text ? JSON.parse(text) : null; }catch(_){ body=text; }
+  if(!res.ok){
+    const msg = (body && body.message) || 'Something went wrong.';
+    const e = new Error(msg === 'bad_passcode' ? 'Wrong passcode.' : msg);
+    if(msg==='bad_passcode') e.badPass=true;
+    throw e;
+  }
+  return body;
+}
+async function refresh(){
+  if(!S.pass) return;
+  try{
+    const st = await rpc('closet_state', {p_pass:S.pass});
+    S.items = st.items || [];
+    S.log = (st.log || []).sort((a,b)=>new Date(b.at)-new Date(a.at));
+    S.loaded = true; S.status='ok';
+  }catch(e){
+    if(e.badPass){ logout('The passcode has changed — enter the new one.'); return; }
+    S.status = 'offline';
+  }
+  render();
+}
+let pollT=null;
+function startPolling(){ clearInterval(pollT); pollT=setInterval(()=>{ if(!document.hidden && !document.querySelector('.scrim')) refresh(); }, POLL_MS); }
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) refresh(); });
+
+/* ===== helpers ===== */
+function onHand(itemId){
+  let n=0;
+  for(const e of S.log){ if(e.item_id!==itemId) continue; const q=Number(e.qty)||0;
+    if(e.type==='in'||e.type==='adjust') n+=q; else if(e.type==='out') n-=q; }
+  return n;
+}
+function projects(){ return [...new Set(S.items.map(i=>i.project).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
+function locations(){ return [...new Set(S.items.map(i=>i.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
+function itemById(id){ return S.items.find(i=>i.id===id); }
+function codeOf(i){ return String(i.code||'').toUpperCase(); }
+function barcodeOf(i){ return String(i.barcode||'').trim() || codeOf(i); }
+function itemUrl(i){ return APP_URL + '#item-' + codeOf(i); }
+function projUrl(p){ return APP_URL + '#proj-' + slug(p); }
+function lastMover(itemId){ const e=S.log.find(x=>x.item_id===itemId && x.type!=='adjust'); return e ? e : null; }
+function fmtWhen(iso){
+  if(!iso) return '';
+  const d=new Date(iso), now=new Date();
+  const time=d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  if(d.toDateString()===now.toDateString()) return 'Today ' + time;
+  const y=new Date(now); y.setDate(now.getDate()-1);
+  if(d.toDateString()===y.toDateString()) return 'Yesterday ' + time;
+  return d.toLocaleDateString([], {month:'short', day:'numeric', year: d.getFullYear()===now.getFullYear()?undefined:'numeric'}) + ' ' + time;
+}
+function parseScan(text){
+  const s=String(text||'').trim(); if(!s) return null;
+  const m=s.match(/#item-([A-Za-z0-9]+)/i);
+  const code=(m?m[1]:s).toUpperCase();
+  const hit = S.items.find(i=>codeOf(i)===code) || S.items.find(i=>String(i.barcode||'').trim().toUpperCase()===s.toUpperCase());
+  return hit || null;
+}
+const BARCODE_OK = v => /^[\x20-\x7E]{1,40}$/.test(v);
+function qrSvg(text){ if(typeof qrcode!=='function') return ''; const q=qrcode(0,'M'); q.addData(text); q.make(); return q.createSvgTag({cellSize:4, margin:2, scalable:true}); }
+function barcodeSvg(value){
+  if(typeof JsBarcode!=='function') return '';
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  try{ JsBarcode(svg, value, {format:'CODE128', displayValue:true, fontSize:16, height:70, width:2, margin:8, font:'monospace'}); }catch(_){ return ''; }
+  svg.setAttribute('style','max-width:100%;height:auto'); return svg.outerHTML;
+}
+function barcodeCanvas(value){
+  if(typeof JsBarcode!=='function') return null;
+  const c=document.createElement('canvas');
+  try{ JsBarcode(c, value, {format:'CODE128', displayValue:true, fontSize:16, height:60, width:2, margin:6, font:'monospace'}); return c; }catch(_){ return null; }
+}
+const PIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+
+/* ===== login ===== */
+function renderLogin(msg){
+  $('#app').innerHTML = `
+    <div class="wrap"><form class="login" id="lf">
+      <h1>Storage Closet</h1>
+      <div class="sub">Enter the closet passcode and your name. Your name goes on everything you log.</div>
+      <div class="field"><label>Passcode</label><input name="pass" type="password" autocomplete="current-password" required value="${esc(S.pass)}"></div>
+      <div class="field"><label>Your name</label><input name="name" autocomplete="name" required maxlength="60" placeholder="First and last name" value="${esc(S.me)}"></div>
+      <div class="err" id="err">${esc(msg||'')}</div>
+      <div class="modal-actions"><button class="btn primary" type="submit" style="width:100%">Open closet</button></div>
+    </form></div>`;
+  $('#lf').addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd=new FormData(e.target);
+    const pass=String(fd.get('pass')).trim(), name=String(fd.get('name')).trim();
+    if(!name){ $('#err').textContent='Enter your name.'; return; }
+    const b=e.target.querySelector('button'); b.disabled=true; $('#err').textContent='';
+    try{
+      const ok = await rpc('closet_check', {p_pass:pass});
+      if(!ok){ $('#err').textContent='Wrong passcode.'; b.disabled=false; return; }
+      S.pass=pass; S.me=name; store.set('pass',pass); store.set('name',name);
+      renderShell(); await refresh(); startPolling();
+    }catch(ex){ $('#err').textContent=ex.message; b.disabled=false; }
+  });
+  const f=$('#lf input[name=pass]'); if(f && !S.pass) f.focus();
+}
+function logout(msg){ S.pass=''; store.del('pass'); clearInterval(pollT); renderLogin(msg); }
+
+/* ===== shell ===== */
+function renderShell(){
+  $('#app').innerHTML = `
+    <header><div class="wrap">
+      <div class="top">
+        <h1>Storage Closet</h1>
+        <span class="who">${esc(S.me)} · <button id="chName">change</button></span>
+        <button class="btn out" id="takeBtn">Take something out</button>
+        <button class="btn primary" id="addBtn">+ Add item</button>
+      </div>
+      <div class="tabs">
+        <button class="tab" data-tab="items">Items</button>
+        <button class="tab" data-tab="activity">Activity</button>
+        <button class="tab" data-tab="count">Count</button>
+        <button class="tab" data-tab="tools">Labels &amp; signs</button>
+      </div>
+    </div></header>
+    <main class="wrap"><div id="notice"></div><div id="view"></div></main>`;
+  document.querySelectorAll('.tab[data-tab]').forEach(t=>t.addEventListener('click', ()=>{ S.tab=t.dataset.tab; S.outMode=false; S.focus=null; clearHash(); render(); }));
+  $('#addBtn').addEventListener('click', openAdd);
+  $('#takeBtn').addEventListener('click', ()=>enterOutMode());
+  $('#chName').addEventListener('click', openName);
+  $('#view').addEventListener('click', onViewClick);
+}
+function render(){
+  if(!S.pass){ renderLogin(); return; }
+  if(!$('#view')) renderShell();
+  $('#notice').innerHTML = S.status==='offline' ? '<div class="notice">Can’t reach the server — showing the last list loaded. It will update when the connection is back.</div>' : '';
+  document.querySelectorAll('.tab[data-tab]').forEach(t=>t.classList.toggle('on', t.dataset.tab===S.tab));
+  if(!S.loaded){ $('#view').innerHTML='<div class="empty-state">Loading…</div>'; return; }
+  if(S.tab==='items') renderItems();
+  else if(S.tab==='activity') renderActivity();
+  else if(S.tab==='count') renderCount();
+  else renderTools();
+}
+
+/* ===== items view ===== */
+function enterOutMode(){ S.tab='items'; S.outMode=true; S.focus=null; S.q=''; render(); const q=$('#q'); if(q) q.focus(); }
+
+function renderItems(){
+  const v=$('#view');
+  const q=norm(S.q);
+  let list=S.items.map(i=>({...i, qty:onHand(i.id)}));
+  const totalUnits=list.reduce((a,i)=>a+Math.max(0,i.qty),0);
+  const inStock=list.filter(i=>i.qty>0).length;
+  const emptyCount=list.length-inStock;
+  let focused=null;
+  if(S.focus && S.focus.startsWith('proj:')){
+    const ps=S.focus.slice(5);
+    list=list.filter(i=>slug(i.project)===ps && i.qty>0);
+  } else if(S.focus){
+    focused=list.find(i=>codeOf(i)===S.focus);
+    list=focused?[focused]:[];
+  } else {
+    if(S.project) list=list.filter(i=>i.project===S.project);
+    if(S.outMode) list=list.filter(i=>i.qty>0);
+    else if(!S.showEmpty && !q) list=list.filter(i=>i.qty>0);
+    if(q) list=list.filter(i=>[i.name,i.project,i.location,i.notes,codeOf(i),i.barcode].some(f=>norm(f).includes(q)));
+  }
+  S._shown=list;
+
+  let html='';
+  if(S.focus && S.focus.startsWith('proj:')){
+    const pname=(S.items.find(i=>slug(i.project)===S.focus.slice(5))||{}).project || S.focus.slice(5);
+    html+=`<div class="scan-banner"><span>Project kit: ${esc(pname)} · ${list.length} item${list.length===1?'':'s'} in the closet</span>
+      <span style="display:flex;gap:6px">${list.length?`<button class="btn out" data-act="allout" data-proj="${esc(pname)}">Take all out</button>`:''}<button class="btn" data-act="clearfocus">Show all items</button></span></div>`;
+  } else if(S.focus){
+    html+= focused
+      ? `<div class="scan-banner"><span>Scanned: ${esc(focused.name)}</span><button class="btn" data-act="clearfocus">Show all items</button></div>`
+      : `<div class="scan-banner"><span>No item found for label ${esc(S.focus)} — it may have been deleted.</span><button class="btn" data-act="clearfocus">Show all items</button></div>`;
+  } else if(S.outMode){
+    html+=`<div class="scan-banner out-banner"><span>Taking something out? Search or scan it below, then tap <b>− Out</b>.</span><button class="btn" data-act="exitout">Done</button></div>`;
+  }
+  if(!S.focus){
+    const projOpts=projects().map(p=>`<option value="${esc(p)}" ${p===S.project?'selected':''}>${esc(p)}</option>`).join('');
+    html+=`
+      <div class="filters">
+        <input type="search" id="q" placeholder="Search or scan a label…" value="${esc(S.q)}" autocomplete="off">
+        <select id="proj"><option value="">All projects</option>${projOpts}</select>
+        <select id="grp">
+          <option value="project" ${S.group==='project'?'selected':''}>Group by project</option>
+          <option value="location" ${S.group==='location'?'selected':''}>Group by location</option>
+          <option value="none" ${S.group==='none'?'selected':''}>No grouping</option>
+        </select>
+      </div>
+      <div class="stats"><span><b>${inStock}</b> item${inStock===1?'':'s'} in the closet</span><span>·</span><span><b>${totalUnits}</b> total pieces</span>${emptyCount&&!S.outMode?`<span>·</span><label style="cursor:pointer"><input type="checkbox" id="showEmpty" ${S.showEmpty?'checked':''} style="width:auto;vertical-align:-2px"> Show ${emptyCount} checked-out item${emptyCount===1?'':'s'}</label>`:''}</div>`;
+  }
+
+  if(!S.items.length){
+    html+=`<div class="empty-state"><b>The closet is empty</b>Tap “+ Add item” to log the first thing you put in.</div>`;
+  } else if(!list.length && !S.focus){
+    html+=`<div class="empty-state"><b>No matches</b>Try a different search or project.</div>`;
+  } else {
+    const grouping = S.focus ? 'none' : S.group;
+    const key = grouping==='project' ? (i=>i.project||'No project') : grouping==='location' ? (i=>i.location||'No location') : (()=> '');
+    const groups={};
+    list.forEach(i=>{ (groups[key(i)] ||= []).push(i); });
+    Object.keys(groups).sort((a,b)=>a.localeCompare(b)).forEach(g=>{
+      if(grouping!=='none'){
+        const kitBtns = grouping==='project' && g!=='No project'
+          ? `<button class="btn ghost sm" data-act="projlabel" data-proj="${esc(g)}">Kit QR</button>`+(groups[g].some(i=>i.qty>0)?`<button class="btn ghost sm" data-act="allout" data-proj="${esc(g)}">Take all out</button>`:'')
+          : '';
+        html+=`<div class="group-h"><span>${esc(g)} · ${groups[g].length}</span>${kitBtns}</div>`;
+      }
+      groups[g].sort((a,b)=>String(a.name).localeCompare(String(b.name))).forEach(i=>{ html+=itemCard(i); });
+    });
+  }
+  v.innerHTML=html;
+
+  const qEl=$('#q');
+  if(qEl){
+    qEl.addEventListener('input', e=>{ S.q=e.target.value; const pos=e.target.selectionStart; renderItems(); const n=$('#q'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(_){} });
+    qEl.addEventListener('keydown', e=>{ if(e.key!=='Enter') return; const hit=parseScan(e.target.value); if(hit){ e.preventDefault(); S.q=''; focusItem(codeOf(hit)); } });
+    $('#proj').addEventListener('change', e=>{ S.project=e.target.value; renderItems(); });
+    $('#grp').addEventListener('change', e=>{ S.group=e.target.value; renderItems(); });
+    const se=$('#showEmpty'); if(se) se.addEventListener('change', e=>{ S.showEmpty=e.target.checked; renderItems(); });
+  }
+}
+
+function itemCard(i){
+  const open=S.openHist.has(i.id);
+  let hist='';
+  if(open){
+    const rows=S.log.filter(e=>e.item_id===i.id).slice(0,30);
+    hist=`<div class="hist">${rows.length?rows.map(logRow).join(''):'<div class="log-sub">No history yet.</div>'}</div>`;
+  }
+  const outFirst = S.outMode || (S.focus && !S.focus.startsWith('proj:'));
+  const inBtn=`<button class="btn in" data-act="in" data-id="${esc(i.id)}">＋ In</button>`;
+  const outBtn=`<button class="btn out" data-act="out" data-id="${esc(i.id)}" ${i.qty>0?'':'disabled'}>− Out</button>`;
+  return `<div class="item ${i.qty<=0&&!S.focus?'empty':''} ${S.focus===codeOf(i)?'focus':''}">
+    <div><div class="name">${esc(i.name)} <span class="code">${esc(codeOf(i))}</span></div></div>
+    <div class="qty"><b>${i.qty}</b><span>on hand</span></div>
+    <div class="meta">
+      <span class="loc">${PIN}${esc(i.location||'No location set')}</span>
+      ${i.project?`<span class="chip">${esc(i.project)}</span>`:''}
+      ${i.barcode?`<span class="code">▮▯▮ ${esc(i.barcode)}</span>`:''}
+    </div>
+    ${i.notes?`<div class="notes">${esc(i.notes)}</div>`:''}
+    <div class="actions">
+      ${outFirst?outBtn+inBtn:inBtn+outBtn}
+      <button class="btn" data-act="edit" data-id="${esc(i.id)}">Edit / Move</button>
+      <button class="btn ghost" data-act="label" data-id="${esc(i.id)}">Label</button>
+      <button class="btn ghost" data-act="hist" data-id="${esc(i.id)}">${open?'Hide history':'History'}</button>
+    </div>
+    ${hist}
+  </div>`;
+}
+
+function logRow(e){
+  const label = {in:'In', out:'Out', move:'Moved', adjust:'Count'}[e.type] || e.type;
+  let main='';
+  if(e.type==='move') main=`${esc(e.item_name)} <span class="log-sub">→ ${esc(e.to_loc||'')}</span>`;
+  else if(e.type==='adjust'){ const q=Number(e.qty)||0; main=`${esc(e.item_name)} ${q===0?'<span class="log-sub">✓ matched</span>':`<span class="${q<0?'diff-neg':'diff-pos'}">${q>0?'+':''}${q}</span>`}`; }
+  else main=`<b>${Number(e.qty)||0}</b> × ${esc(e.item_name)}`;
+  const sub=[e.project?esc(e.project):'', e.type==='move'&&e.from_loc?('from '+esc(e.from_loc)):'', e.note?('“'+esc(e.note)+'”'):''].filter(Boolean).join(' · ');
+  return `<div class="log-row">
+    <span class="badge ${esc(e.type)}">${label}</span>
+    <div><div class="log-main">${main}</div>${sub?`<div class="log-sub">${sub}</div>`:''}</div>
+    <div class="when">${esc(fmtWhen(e.at))}<br>${esc(e.by_name||'Someone')}</div>
+  </div>`;
+}
+
+/* ===== activity ===== */
+function renderActivity(){
+  const rows=S.log.slice(0,300);
+  $('#view').innerHTML = rows.length
+    ? `<div class="panel">${rows.map(logRow).join('')}</div>`
+    : `<div class="empty-state"><b>No activity yet</b>Everything that goes in, comes out, moves or gets counted shows up here.</div>`;
+}
+
+/* ===== count ===== */
+function renderCount(){
+  const v=$('#view');
+  const f=S.countFilter;
+  const opts=[['','Everything'], ...projects().map(p=>['p:'+p,'Project: '+p]), ...locations().map(l=>['l:'+l,'Location: '+l])]
+    .map(([val,lab])=>`<option value="${esc(val)}" ${val===f?'selected':''}>${esc(lab)}</option>`).join('');
+  let list=S.items.map(i=>({...i, qty:onHand(i.id)}));
+  if(f.startsWith('p:')) list=list.filter(i=>i.project===f.slice(2));
+  if(f.startsWith('l:')) list=list.filter(i=>i.location===f.slice(2));
+  list=list.filter(i=>i.qty>0 || S.countVals[i.id]!==undefined);
+  list.sort((a,b)=>(a.location||'').localeCompare(b.location||'') || String(a.name).localeCompare(String(b.name)));
+
+  // discrepancies in the last 60 days
+  const cutoff=Date.now()-60*864e5;
+  const missing=S.log.filter(e=>e.type==='adjust' && (Number(e.qty)||0)<0 && new Date(e.at).getTime()>cutoff);
+
+  let html=`<div class="filters"><select id="cf" style="flex:1">${opts}</select></div>
+    <div class="sub" style="margin:0">Walk the shelves and type what’s actually there. Anything short is flagged below with who last handled it.</div>`;
+  if(!list.length){
+    html+=`<div class="empty-state"><b>Nothing to count</b>No items are on hand here.</div>`;
+  } else {
+    html+=`<div class="panel">`+list.map(i=>{
+      const val=S.countVals[i.id]; const d = val===undefined||val==='' ? null : Number(val)-i.qty;
+      return `<div class="count-row">
+        <div><div style="font-weight:600">${esc(i.name)}</div><div class="log-sub">${esc(i.location||'No location')}${i.project?' · '+esc(i.project):''}</div></div>
+        <div class="exp">${i.qty}<small>expected</small></div>
+        <input type="number" min="0" step="1" inputmode="numeric" placeholder="found" data-count="${esc(i.id)}" value="${val===undefined?'':esc(val)}">
+        <div>${d===null?'':d===0?'<span class="log-sub">✓</span>':`<span class="${d<0?'diff-neg':'diff-pos'}">${d>0?'+':''}${d}</span>`}</div>
+      </div>`;}).join('')+`</div>
+      <div class="modal-actions" style="justify-content:space-between">
+        <button class="btn" data-act="countmatch">Mark the rest as matching</button>
+        <button class="btn primary" data-act="countsave">Save count</button>
+      </div>`;
+  }
+  html+=`<div class="panel"><h3>Short in counts — last 60 days</h3>${missing.length?missing.map(e=>{
+      const lm=S.log.find(x=>x.item_id===e.item_id && x.type!=='adjust' && new Date(x.at)<=new Date(e.at));
+      return `<div class="log-row"><span class="badge adjust">Short</span>
+        <div><div class="log-main">${esc(e.item_name)} <span class="diff-neg">${Number(e.qty)}</span></div>
+        <div class="log-sub">${esc(e.note)}${lm?` · last ${lm.type==='move'?'moved':'logged '+lm.type} by <b>${esc(lm.by_name||'someone')}</b> ${esc(fmtWhen(lm.at))}`:''}</div></div>
+        <div class="when">${esc(fmtWhen(e.at))}<br>counted by ${esc(e.by_name||'someone')}</div></div>`;
+    }).join(''):'<div class="log-sub" style="padding:8px 0 12px">Nothing missing. 👍</div>'}</div>`;
+  v.innerHTML=html;
+  $('#cf').addEventListener('change', e=>{ S.countFilter=e.target.value; renderCount(); });
+  v.querySelectorAll('[data-count]').forEach(inp=>{
+    inp.addEventListener('change', e=>{ S.countVals[e.target.dataset.count]=e.target.value; renderCount(); });
+  });
+  S._countList=list;
+}
+async function saveCount(fillRest){
+  const list=S._countList||[];
+  if(fillRest){ list.forEach(i=>{ if(S.countVals[i.id]===undefined||S.countVals[i.id]==='') S.countVals[i.id]=String(i.qty); }); renderCount(); return; }
+  const todo=list.filter(i=>S.countVals[i.id]!==undefined && S.countVals[i.id]!=='');
+  if(!todo.length){ toast('Type at least one count first.'); return; }
+  if(todo.some(i=>!(Number(S.countVals[i.id])>=0) || !Number.isInteger(Number(S.countVals[i.id])))){ toast('Counts must be whole numbers, 0 or more.'); return; }
+  let short=0, done=0;
+  for(const i of todo){
+    try{ await rpc('closet_count', {p_pass:S.pass, p_item:i.id, p_found:Number(S.countVals[i.id]), p_by:S.me}); done++; if(Number(S.countVals[i.id])<i.qty) short++; delete S.countVals[i.id]; }
+    catch(e){ toast('Stopped: '+e.message); break; }
+  }
+  await refresh();
+  toast(`Saved ${done} count${done===1?'':'s'}${short?` — ${short} short`:''}`);
+}
+
+/* ===== labels & signs ===== */
+function renderTools(){
+  const projOpts=projects().map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('');
+  $('#view').innerHTML=`
+    <div class="panel" style="padding:16px">
+      <h3 style="margin-top:0">Door sign</h3>
+      <div class="sub">A full-page sign with a QR code. Scanning it opens “Take something out”. Tape it inside the closet door at eye level.</div>
+      <button class="btn primary" data-act="doorsign">Download door sign (PDF)</button>
+    </div>
+    <div class="panel" style="padding:16px">
+      <h3 style="margin-top:0">Item labels</h3>
+      <div class="sub">Avery 5160 / 8160 sheets (30 per page, US Letter). Print at 100% / “Actual size”.</div>
+      <div class="row2">
+        <div class="field"><label>Which items</label><select id="lp"><option value="">Everything in the closet</option>${projOpts}</select></div>
+        <div class="field"><label>Label type</label><select id="lk"><option value="qr">QR code (phone camera)</option><option value="barcode">Barcode (handheld scanner)</option></select></div>
+      </div>
+      <button class="btn primary" data-act="printlabels">Download labels (PDF)</button>
+    </div>
+    <div class="panel" style="padding:16px">
+      <h3 style="margin-top:0">Project kit labels</h3>
+      <div class="sub">One QR per project for its bin or bag. Scanning it shows everything for that project, with a “Take all out” button.</div>
+      <button class="btn primary" data-act="kitlabels" ${projects().length?'':'disabled'}>Download kit labels (PDF)</button>
+    </div>`;
+}
+
+function savePdf(doc, filename){
+  try{
+    const blob=doc.output('blob'); const url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 4000);
+  }catch(_){ toast('Couldn’t make the PDF.'); }
+}
+function libsOk(){ if(!window.jspdf || typeof qrcode!=='function' || typeof JsBarcode!=='function'){ toast('Label tools didn’t load — reload the page.'); return false; } return true; }
+function drawQr(doc, text, x, y, size){
+  const q=qrcode(0,'M'); q.addData(text); q.make();
+  const count=q.getModuleCount(), cell=size/count; doc.setFillColor(0,0,0);
+  for(let r=0;r<count;r++) for(let c=0;c<count;c++) if(q.isDark(r,c)) doc.rect(x+c*cell, y+r*cell, cell+0.0005, cell+0.0005, 'F');
+}
+// Avery 5160: 3 x 10, 2.625" x 1"
+function avery(entries, drawOne){
+  const { jsPDF } = window.jspdf; const doc=new jsPDF({unit:'in', format:'letter'});
+  const W=2.625, H=1, mx=0.1875, my=0.5, gx=0.125;
+  entries.forEach((it, idx)=>{ if(idx>0 && idx%30===0) doc.addPage(); const n=idx%30; drawOne(doc, it, mx+(n%3)*(W+gx), my+Math.floor(n/3)*H, W, H); });
+  return doc;
+}
+function labelQr(doc, it, x, y, W, H, url, line1, line2, line3, code){
+  const size=0.82, qx=x+0.09, qy=y+(H-size)/2; drawQr(doc, url, qx, qy, size);
+  const tx=qx+size+0.1, tw=x+W-tx-0.08; let ty=y+0.2;
+  doc.setFont('helvetica','bold'); doc.setFontSize(9);
+  const nl=doc.splitTextToSize(String(line1||''), tw).slice(0,2); doc.text(nl, tx, ty); ty+=nl.length*0.14+0.02;
+  doc.setFont('helvetica','normal'); doc.setFontSize(7);
+  if(line2){ doc.text(doc.splitTextToSize(String(line2), tw)[0], tx, ty); ty+=0.12; }
+  if(line3){ doc.text(doc.splitTextToSize(String(line3), tw)[0], tx, ty); }
+  if(code){ doc.setFont('courier','bold'); doc.setFontSize(8); doc.text(code, tx, y+H-0.12); }
+}
+function makeItemLabels(items, kind){
+  if(!items.length){ toast('No items to label.'); return; }
+  if(!libsOk()) return;
+  const doc=avery(items, (doc,it,x,y,W,H)=>{
+    if(kind==='qr') labelQr(doc,it,x,y,W,H,itemUrl(it),it.name,it.project,it.location?'Loc: '+it.location:'',codeOf(it));
+    else {
+      const pad=0.1, tw=W-pad*2;
+      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text(doc.splitTextToSize(String(it.name||''), tw)[0], x+pad, y+0.16);
+      doc.setFont('helvetica','normal'); doc.setFontSize(6.5);
+      const sub=[it.project, it.location?('Loc: '+it.location):''].filter(Boolean).join('  ·  ');
+      if(sub) doc.text(doc.splitTextToSize(sub, tw)[0], x+pad, y+0.28);
+      const cv=barcodeCanvas(barcodeOf(it)) || barcodeCanvas(codeOf(it));
+      if(cv){ const maxH=0.6; let w=maxH*cv.width/cv.height, h=maxH; if(w>tw){ w=tw; h=tw*cv.height/cv.width; }
+        doc.addImage(cv.toDataURL('image/png'),'PNG', x+(W-w)/2, y+0.33+(maxH-h)/2, w, h); }
+    }
+  });
+  savePdf(doc, items.length===1?`${kind}-label-${codeOf(items[0])}.pdf`:`closet-${kind}-labels-${items.length}.pdf`);
+}
+function makeKitLabels(projs){
+  if(!projs.length || !libsOk()) return;
+  const doc=avery(projs, (doc,p,x,y,W,H)=>{
+    const n=S.items.filter(i=>i.project===p).length;
+    labelQr(doc,p,x,y,W,H,projUrl(p),p,'PROJECT KIT',`${n} item${n===1?'':'s'}`,'');
+  });
+  savePdf(doc, projs.length===1?`kit-label-${slug(projs[0])}.pdf`:`closet-kit-labels.pdf`);
+}
+function makeDoorSign(){
+  if(!libsOk()) return;
+  const { jsPDF } = window.jspdf; const doc=new jsPDF({unit:'in', format:'letter'});
+  doc.setFont('helvetica','bold'); doc.setFontSize(40); doc.text('TAKING SOMETHING?', 4.25, 1.4, {align:'center'});
+  doc.setFontSize(30); doc.text('Scan it out first.', 4.25, 2.0, {align:'center'});
+  drawQr(doc, APP_URL+'#out', 1.75, 2.5, 5);
+  doc.setFont('helvetica','normal'); doc.setFontSize(16);
+  doc.text('Point your phone camera here, find the item, tap  − Out.', 4.25, 8.1, {align:'center'});
+  doc.text('Putting something back or adding new stock?  Tap  + In.', 4.25, 8.5, {align:'center'});
+  doc.setFontSize(12); doc.setTextColor(110);
+  doc.text('Every entry is logged with your name. Counts are checked regularly.', 4.25, 9.3, {align:'center'});
+  doc.text(APP_URL, 4.25, 9.7, {align:'center'});
+  savePdf(doc, 'closet-door-sign.pdf');
+}
+
+/* ===== modals ===== */
+function modal(html, onMount){
+  const s=document.createElement('div'); s.className='scrim';
+  s.innerHTML=`<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(s);
+  const close=()=>{ s.remove(); document.removeEventListener('keydown', k); };
+  function k(e){ if(e.key==='Escape') close(); }
+  document.addEventListener('keydown', k);
+  s.addEventListener('click', e=>{ if(e.target===s) close(); });
+  s.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click', close));
+  onMount && onMount(s.querySelector('.modal'), close);
+  const first=s.querySelector('input:not([type=hidden]),select,textarea'); if(first) setTimeout(()=>first.focus(),30);
+}
+const dl=(id, vals)=>`<datalist id="${id}">${vals.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
+
+function openName(){
+  modal(`<h2>Your name</h2><div class="sub">Shown on everything you log from this device.</div>
+    <form id="f"><div class="field"><input name="name" required maxlength="60" value="${esc(S.me)}"></div>
+    <div class="modal-actions" style="justify-content:space-between"><button type="button" class="btn ghost danger" id="lo">Log out</button><span style="display:flex;gap:8px"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></span></div></form>`,
+  (m,close)=>{
+    m.querySelector('#f').addEventListener('submit', e=>{ e.preventDefault(); const n=String(new FormData(e.target).get('name')).trim(); if(!n) return; S.me=n; store.set('name',n); close(); renderShell(); render(); });
+    m.querySelector('#lo').addEventListener('click', ()=>{ close(); logout(); });
+  });
+}
+
+function openAdd(){
+  modal(`
+    <h2>Add item to closet</h2>
+    <div class="sub">Logs it as coming in, under ${esc(S.me)}.</div>
+    <form id="f">
+      <div class="field"><label>Item</label><input name="name" required maxlength="120" placeholder="e.g. Sub-Zero filter kit"></div>
+      <div class="field"><label>Project</label><input name="project" list="dlp" maxlength="120" placeholder="e.g. Martin Project">${dl('dlp',projects())}</div>
+      <div class="field"><label>Location in closet</label><input name="location" list="dll" maxlength="120" placeholder="e.g. Shelf 2 – Left bin">${dl('dll',locations())}</div>
+      <div class="row2">
+        <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" step="1" value="1" required inputmode="numeric"></div>
+        <div class="field"><label>Barcode / Part #</label><input name="barcode" maxlength="40" placeholder="Optional"></div>
+      </div>
+      <div class="field"><label>Notes</label><textarea name="notes" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
+      <div class="err" id="err"></div>
+      <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Add item</button></div>
+    </form>`, (m, close)=>{
+      m.querySelector('#f').addEventListener('submit', async e=>{
+        e.preventDefault();
+        const fd=new FormData(e.target), err=m.querySelector('#err');
+        const name=String(fd.get('name')).trim(), project=String(fd.get('project')).trim(), location=String(fd.get('location')).trim();
+        const qty=Math.floor(Number(fd.get('qty'))), notes=String(fd.get('notes')).trim(), barcode=String(fd.get('barcode')).trim();
+        if(!name){ err.textContent='Give the item a name.'; return; }
+        if(!(qty>0)){ err.textContent='Quantity must be at least 1.'; return; }
+        if(barcode && !BARCODE_OK(barcode)){ err.textContent='Barcode can use letters, numbers and standard symbols only (up to 40).'; return; }
+        if(barcode && S.items.some(x=>String(x.barcode||'').trim().toUpperCase()===barcode.toUpperCase())){ err.textContent='Another item already uses that barcode.'; return; }
+        if(S.items.find(i=>norm(i.name)===norm(name) && norm(i.project)===norm(project))){ err.textContent='That item is already listed for this project — use “+ In” on it instead.'; return; }
+        const b=m.querySelector('[type=submit]'); b.disabled=true;
+        try{
+          await rpc('closet_add_item', {p_pass:S.pass, p_name:name, p_project:project, p_location:location, p_notes:notes, p_barcode:barcode, p_qty:qty, p_by:S.me});
+          close(); toast(`Added ${qty} × ${name}`); refresh();
+        }catch(ex){ b.disabled=false; err.textContent=ex.message.includes('closet_items_barcode_uq')?'Another item already uses that barcode.':ex.message; }
+      });
+    });
+}
+
+function openMove(id, type){
+  const i=itemById(id); if(!i) return;
+  const have=onHand(id), isIn=type==='in';
+  modal(`
+    <h2>${isIn?'Check in':'Take out'}: ${esc(i.name)}</h2>
+    <div class="sub">${esc(i.project||'No project')} · ${esc(i.location||'No location')} · ${have} on hand</div>
+    <form id="f">
+      <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" step="1" ${isIn?'':`max="${have}"`} value="1" required inputmode="numeric"></div>
+      <div class="field"><label>Note</label><input name="note" maxlength="300" placeholder="${isIn?'e.g. Delivered by Ferguson':'e.g. To job site for install'}"></div>
+      <div class="hint">Logged as ${esc(S.me)}.</div>
+      <div class="err" id="err"></div>
+      <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn ${isIn?'in':'out'}" type="submit" style="font-weight:600">${isIn?'Log in':'Log out'}</button></div>
+    </form>`, (m, close)=>{
+      m.querySelector('#f').addEventListener('submit', async e=>{
+        e.preventDefault();
+        const fd=new FormData(e.target), err=m.querySelector('#err');
+        const qty=Math.floor(Number(fd.get('qty'))), note=String(fd.get('note')).trim();
+        if(!(qty>0)){ err.textContent='Quantity must be at least 1.'; return; }
+        const b=m.querySelector('[type=submit]'); b.disabled=true;
+        try{
+          await rpc('closet_move', {p_pass:S.pass, p_item:id, p_type:type, p_qty:qty, p_note:note, p_by:S.me});
+          close(); toast(`${isIn?'Checked in':'Took out'} ${qty} × ${i.name}`); refresh();
+        }catch(ex){ b.disabled=false; err.textContent=ex.message; }
+      });
+    });
+}
+
+function openAllOut(project){
+  const list=S.items.filter(i=>i.project===project).map(i=>({...i, qty:onHand(i.id)})).filter(i=>i.qty>0);
+  if(!list.length){ toast('Nothing on hand for this project.'); return; }
+  modal(`
+    <h2>Take out whole kit</h2>
+    <div class="sub">${esc(project)} — logs everything below as out, under ${esc(S.me)}.</div>
+    <div class="panel" style="margin:0 0 12px">${list.map(i=>`<div class="log-row" style="grid-template-columns:1fr auto"><div>${esc(i.name)}<div class="log-sub">${esc(i.location||'')}</div></div><b>${i.qty}</b></div>`).join('')}</div>
+    <form id="f"><div class="field"><label>Note</label><input name="note" maxlength="300" placeholder="e.g. To job site for install"></div>
+    <div class="err" id="err"></div>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn out" type="submit" style="font-weight:600">Take all ${list.length} out</button></div></form>`,
+  (m, close)=>{
+    m.querySelector('#f').addEventListener('submit', async e=>{
+      e.preventDefault();
+      const note=String(new FormData(e.target).get('note')).trim(); const b=m.querySelector('[type=submit]'); b.disabled=true;
+      let done=0;
+      for(const i of list){
+        try{ await rpc('closet_move', {p_pass:S.pass, p_item:i.id, p_type:'out', p_qty:i.qty, p_note:note||('Kit: '+project), p_by:S.me}); done++; }
+        catch(ex){ m.querySelector('#err').textContent=`Stopped after ${done}: ${ex.message}`; b.disabled=false; refresh(); return; }
+      }
+      close(); toast(`Took out ${done} item${done===1?'':'s'} for ${project}`); refresh();
+    });
+  });
+}
+
+function openEdit(id){
+  const i=itemById(id); if(!i) return;
+  modal(`
+    <h2>Edit item</h2>
+    <div class="sub">Changing the location logs a move.</div>
+    <form id="f">
+      <div class="field"><label>Item</label><input name="name" required maxlength="120" value="${esc(i.name)}"></div>
+      <div class="field"><label>Project</label><input name="project" list="dlp" maxlength="120" value="${esc(i.project)}">${dl('dlp',projects())}</div>
+      <div class="field"><label>Location in closet</label><input name="location" list="dll" maxlength="120" value="${esc(i.location)}">${dl('dll',locations())}</div>
+      <div class="field"><label>Barcode / Part #</label><input name="barcode" maxlength="40" value="${esc(i.barcode||'')}" placeholder="Blank = use item code ${esc(codeOf(i))}"></div>
+      <div class="field"><label>Notes</label><textarea name="notes" rows="2" maxlength="500">${esc(i.notes)}</textarea></div>
+      <div class="err" id="err"></div>
+      <div class="modal-actions" style="justify-content:space-between">
+        <button type="button" class="btn ghost danger" id="del">Delete item</button>
+        <span style="display:flex;gap:8px"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></span>
+      </div>
+    </form>`, (m, close)=>{
+      m.querySelector('#f').addEventListener('submit', async e=>{
+        e.preventDefault();
+        const fd=new FormData(e.target), err=m.querySelector('#err');
+        const name=String(fd.get('name')).trim(), project=String(fd.get('project')).trim(), location=String(fd.get('location')).trim(), notes=String(fd.get('notes')).trim(), barcode=String(fd.get('barcode')).trim();
+        if(!name){ err.textContent='Give the item a name.'; return; }
+        if(barcode && !BARCODE_OK(barcode)){ err.textContent='Barcode can use letters, numbers and standard symbols only (up to 40).'; return; }
+        if(barcode && S.items.some(x=>x.id!==id && String(x.barcode||'').trim().toUpperCase()===barcode.toUpperCase())){ err.textContent='Another item already uses that barcode.'; return; }
+        if(name===i.name && project===(i.project||'') && location===(i.location||'') && notes===(i.notes||'') && barcode===(i.barcode||'')){ close(); return; }
+        const b=m.querySelector('[type=submit]'); b.disabled=true;
+        try{
+          await rpc('closet_update_item', {p_pass:S.pass, p_item:id, p_name:name, p_project:project, p_location:location, p_notes:notes, p_barcode:barcode, p_by:S.me});
+          close(); toast('Saved'); refresh();
+        }catch(ex){ b.disabled=false; err.textContent=ex.message.includes('closet_items_barcode_uq')?'Another item already uses that barcode.':ex.message; }
+      });
+      m.querySelector('#del').addEventListener('click', ()=>{
+        const f=m.querySelector('#f');
+        f.innerHTML=`<p>Delete <b>${esc(i.name)}</b> from the closet list? Its history stays in Activity.</p><div class="err" id="err"></div>
+          <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="yes" style="background:var(--danger);border-color:var(--danger)">Delete</button></div>`;
+        f.querySelector('[data-close]').addEventListener('click', close);
+        f.querySelector('#yes').addEventListener('click', async ev=>{
+          ev.target.disabled=true;
+          try{ await rpc('closet_delete_item', {p_pass:S.pass, p_item:id}); close(); toast('Deleted'); refresh(); }
+          catch(ex){ ev.target.disabled=false; f.querySelector('#err').textContent=ex.message; }
+        });
+      });
+    });
+}
+
+function openLabel(id){
+  const i=itemById(id); if(!i) return;
+  let kind='qr';
+  modal(`
+    <h2>${esc(i.name)}</h2>
+    <div class="sub">${esc(i.project||'No project')} · ${esc(i.location||'No location')}</div>
+    <div class="tabs" style="padding:0 0 4px"><button class="tab" data-k="qr">QR code</button><button class="tab" data-k="barcode">Barcode</button></div>
+    <div class="qr-box" id="prev"></div>
+    <div class="sub" id="hint" style="text-align:center;margin-top:4px"></div>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Close</button><button class="btn primary" id="dl">Download label (PDF)</button></div>`,
+    (m)=>{
+      const show=()=>{
+        m.querySelectorAll('[data-k]').forEach(t=>t.classList.toggle('on', t.dataset.k===kind));
+        if(kind==='qr'){ m.querySelector('#prev').innerHTML=qrSvg(itemUrl(i))||'QR tools didn’t load.'; m.querySelector('#hint').textContent='Scan with a phone camera to open this item. Code '+codeOf(i)+'.'; }
+        else { m.querySelector('#prev').innerHTML=barcodeSvg(barcodeOf(i))||'Barcode tools didn’t load.'; m.querySelector('#hint').textContent=i.barcode?'Encodes the part # you entered. For handheld scanners.':'Encodes the item code. For handheld scanners.'; }
+      };
+      m.querySelectorAll('[data-k]').forEach(t=>t.addEventListener('click', ()=>{ kind=t.dataset.k; show(); }));
+      show();
+      m.querySelector('#dl').addEventListener('click', ()=>makeItemLabels([i], kind));
+    });
+}
+function openProjLabel(p){
+  modal(`<h2>Kit QR: ${esc(p)}</h2><div class="sub">Stick this on the project’s bin or bag. Scanning it shows every item for this project with a “Take all out” button.</div>
+    <div class="qr-box">${qrSvg(projUrl(p))||'QR tools didn’t load.'}</div>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Close</button><button class="btn primary" id="dl">Download label (PDF)</button></div>`,
+    (m)=>{ m.querySelector('#dl').addEventListener('click', ()=>makeKitLabels([p])); });
+}
+
+/* ===== clicks ===== */
+function onViewClick(e){
+  const b=e.target.closest('[data-act]'); if(!b || b.disabled) return;
+  const a=b.dataset.act, id=b.dataset.id;
+  if(a==='in'||a==='out') openMove(id,a);
+  else if(a==='edit') openEdit(id);
+  else if(a==='label') openLabel(id);
+  else if(a==='hist'){ S.openHist.has(id)?S.openHist.delete(id):S.openHist.add(id); renderItems(); }
+  else if(a==='clearfocus'){ S.focus=null; clearHash(); renderItems(); }
+  else if(a==='exitout'){ S.outMode=false; clearHash(); renderItems(); }
+  else if(a==='allout') openAllOut(b.dataset.proj);
+  else if(a==='projlabel') openProjLabel(b.dataset.proj);
+  else if(a==='countsave') saveCount(false);
+  else if(a==='countmatch') saveCount(true);
+  else if(a==='doorsign') makeDoorSign();
+  else if(a==='printlabels'){
+    const p=$('#lp').value, k=$('#lk').value;
+    makeItemLabels(S.items.filter(i=>(!p||i.project===p) && onHand(i.id)>0), k);
+  }
+  else if(a==='kitlabels') makeKitLabels(projects());
+}
+
+/* ===== links from QR codes ===== */
+function focusItem(code){ S.focus=code; S.outMode=false; S.tab='items'; try{ location.hash='item-'+code; }catch(_){} render(); window.scrollTo(0,0); }
+function clearHash(){ if(location.hash){ try{ history.replaceState(null,'',location.pathname+location.search); }catch(_){} } }
+function readHash(){
+  const h=location.hash||'';
+  let m;
+  if((m=h.match(/^#item-([A-Za-z0-9]+)$/))){ S.focus=m[1].toUpperCase(); S.outMode=false; S.tab='items'; }
+  else if((m=h.match(/^#proj-([a-z0-9-]+)$/))){ S.focus='proj:'+m[1]; S.outMode=false; S.tab='items'; }
+  else if(h==='#out'){ S.focus=null; S.outMode=true; S.tab='items'; S.q=''; }
+  else return;
+  if(S.pass) render();
+}
+window.addEventListener('hashchange', readHash);
+
+/* ===== start ===== */
+readHash();
+if(S.pass){ renderShell(); render(); refresh().then(()=>{ if(S.outMode){ const q=$('#q'); if(q) q.focus(); } }); startPolling(); }
+else renderLogin();
+</script>
+</body>
+</html>
