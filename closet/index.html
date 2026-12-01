@@ -178,6 +178,7 @@ function onHand(itemId){
     if(e.type==='in'||e.type==='adjust') n+=q; else if(e.type==='out') n-=q; }
   return n;
 }
+const isUnknownProj=p=>!String(p||'').trim() || /^(unknown|tbd|n\/?a|\?+)$/i.test(String(p).trim());
 function projects(){ return [...new Set(S.items.map(i=>i.project).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
 function locations(){ return [...new Set(S.items.map(i=>i.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
 function itemById(id){ return S.items.find(i=>i.id===id); }
@@ -299,7 +300,8 @@ function renderItems(){
     focused=list.find(i=>codeOf(i)===S.focus);
     list=focused?[focused]:[];
   } else {
-    if(S.project) list=list.filter(i=>i.project===S.project);
+    if(S.project==='__unknown__') list=list.filter(i=>isUnknownProj(i.project));
+    else if(S.project) list=list.filter(i=>i.project===S.project);
     if(S.outMode) list=list.filter(i=>i.qty>0);
     else if(!S.showEmpty && !q) list=list.filter(i=>i.qty>0);
     if(q) list=list.filter(i=>[i.name,i.project,i.location,i.notes,codeOf(i),i.barcode].some(f=>norm(f).includes(q)));
@@ -318,12 +320,18 @@ function renderItems(){
   } else if(S.outMode){
     html+=`<div class="scan-banner out-banner"><span>Taking something out? Search or scan it below, then tap <b>− Out</b>.</span><button class="btn" data-act="exitout">Done</button></div>`;
   }
+  const unk=S.items.filter(i=>isUnknownProj(i.project) && onHand(i.id)>0).length;
+  if(unk && !S.focus && !S.outMode){
+    html+= S.project==='__unknown__'
+      ? `<div class="scan-banner out-banner"><span>⚠ Showing ${unk} item${unk===1?'':'s'} with an unknown project. Tap <b>Edit / Move</b> to assign a project once you know it.</span><button class="btn" data-act="clearunknown">Show all items</button></div>`
+      : `<div class="scan-banner out-banner"><span>⚠ Reminder: ${unk} item${unk===1?' is':'s are'} in the closet with an unknown project.</span><button class="btn" data-act="showunknown">Show ${unk===1?'it':'them'}</button></div>`;
+  }
   if(!S.focus){
     const projOpts=projects().map(p=>`<option value="${esc(p)}" ${p===S.project?'selected':''}>${esc(p)}</option>`).join('');
     html+=`
       <div class="filters">
         <input type="search" id="q" placeholder="Search or scan a label…" value="${esc(S.q)}" autocomplete="off">
-        <select id="proj"><option value="">All projects</option>${projOpts}</select>
+        <select id="proj"><option value="">All projects</option>${unk?`<option value="__unknown__" ${S.project==='__unknown__'?'selected':''}>⚠ Unknown project</option>`:''}${projOpts}</select>
         <select id="grp">
           <option value="project" ${S.group==='project'?'selected':''}>Group by project</option>
           <option value="location" ${S.group==='location'?'selected':''}>Group by location</option>
@@ -766,6 +774,8 @@ function onViewClick(e){
   else if(a==='edit') openEdit(id);
   else if(a==='label') openLabel(id);
   else if(a==='hist'){ S.openHist.has(id)?S.openHist.delete(id):S.openHist.add(id); renderItems(); }
+  else if(a==='showunknown'){ S.project='__unknown__'; S.q=''; renderItems(); }
+  else if(a==='clearunknown'){ S.project=''; renderItems(); }
   else if(a==='clearfocus'){ S.focus=null; clearHash(); renderItems(); }
   else if(a==='exitout'){ S.outMode=false; clearHash(); renderItems(); }
   else if(a==='allout') openAllOut(b.dataset.proj);
