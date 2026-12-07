@@ -14745,7 +14745,7 @@
   function fuStatusLabel(s){ return s === 'warehouse' ? '1932' : (s === 'onsite' ? 'Onsite' : 'Waiting'); }
 
   function fuItemTitle(it){
-    var title = (it.brand && it.brand !== 'Unfiled item' && it.brand !== '—') ? it.brand : '';
+    var title = (!it.placeholder && it.brand && it.brand !== 'Unfiled item' && it.brand !== '—') ? it.brand : '';
     var d = it.desc || '';
     if (!title) title = d.split(/[.,—–]/)[0] || 'Item';
     return title;
