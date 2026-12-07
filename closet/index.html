@@ -209,15 +209,16 @@ function projects(){ return [...new Set(S.items.map(i=>i.project).filter(Boolean
 function locations(){ return [...new Set(S.items.map(i=>i.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
 const WALLS={left:'Left',back:'Back',right:'Right',front:'Front'};
 function unitById(id){ return (S.map.units||[]).find(u=>u.id===id); }
-function zoneOf(project){
-  if(!project) return null;
-  const z=(S.map.zones||{})[project]; if(!z) return null;
-  const u=unitById(z.unit); if(!u || !(z.shelf>=1 && z.shelf<=u.shelves)) return null;
-  return {unit:u, shelf:z.shelf};
+const rawSpots=z=>!z?[]:Array.isArray(z)?z:[z];
+function spotsOf(project){
+  if(!project) return [];
+  return rawSpots((S.map.zones||{})[project]).map(z=>{ const u=unitById(z.unit); return u && z.shelf>=1 && z.shelf<=u.shelves ? {unit:u, shelf:z.shelf} : null; }).filter(Boolean);
 }
+function zoneOf(project){ return spotsOf(project)[0]||null; }
 function spotText(z){ return `${z.unit.name} · Shelf ${z.shelf}`; }
-function locOf(i){ const z=zoneOf(i.project); return [z?spotText(z):'', i.location||''].filter(Boolean).join(' · '); }
-function shelfProjects(uid,n){ return projects().filter(p=>{ const z=zoneOf(p); return z && z.unit.id===uid && z.shelf===n; }); }
+function spotsText(p){ return spotsOf(p).map(spotText).join(' + '); }
+function locOf(i){ return [spotsText(i.project), i.location||''].filter(Boolean).join(' · '); }
+function shelfProjects(uid,n){ return projects().filter(p=>spotsOf(p).some(z=>z.unit.id===uid && z.shelf===n)); }
 function piecesFor(p){ return S.items.filter(i=>i.project===p).reduce((a,i)=>a+Math.max(0,onHand(i.id)),0); }
 function itemById(id){ return S.items.find(i=>i.id===id); }
 function codeOf(i){ return String(i.code||'').toUpperCase(); }
@@ -396,7 +397,7 @@ function renderItems(){
           ? `<button class="btn ghost sm" data-act="projlabel" data-proj="${esc(g)}">Kit QR</button>`+(groups[g].some(i=>i.qty>0)?`<button class="btn ghost sm" data-act="allout" data-proj="${esc(g)}">Take all out</button>`:'')
           : '';
         const gz = grouping==='project' ? zoneOf(g) : null;
-        html+=`<div class="group-h"><span>${esc(g)} · ${groups[g].length}${gz?` · <a href="#" data-act="whereproj" data-proj="${esc(g)}" style="color:var(--accent);text-decoration:none">📍 ${esc(spotText(gz))}</a>`:''}</span>${kitBtns}</div>`;
+        html+=`<div class="group-h"><span>${esc(g)} · ${groups[g].length}${gz?` · <a href="#" data-act="whereproj" data-proj="${esc(g)}" style="color:var(--accent);text-decoration:none">📍 ${esc(spotsText(g))}</a>`:''}</span>${kitBtns}</div>`;
       }
       groups[g].sort((a,b)=>String(a.name).localeCompare(String(b.name))).forEach(i=>{ html+=itemCard(i); });
     });
@@ -821,7 +822,7 @@ function wallSpans(list){
   const len=(1-(n-1)*g)/n; list.forEach((u,k)=>out.push({u, a:k*(len+g), len}));
   return out;
 }
-function elevSvg(wall, hz){
+function elevSvg(wall, isHi){
   const list=(S.map.units||[]).filter(u=>(u.wall||'back')===wall);
   const W=400, H=270, X0=14, X1=W-14, TOP=26, FLOOR=H-22, span=X1-X0;
   const mirror = wall==='left' || wall==='front';
@@ -839,7 +840,7 @@ function elevSvg(wall, hz){
     out+=`<text x="${x+w/2}" y="${TOP-14}" text-anchor="middle" font-size="11" font-weight="700" fill="#1c1c1a">${esc(fit(u.name+(u.depth==='deep'?' (deep)':''),w,11))}</text>`;
     out+=`<rect x="${x}" y="${TOP}" width="${w}" height="${FLOOR-TOP}" fill="${u.blocked?'url(#hatch2)':'#fff'}" stroke="#cfccc2"/>`;
     for(let k=1;k<=n;k++){
-      const y=TOP+(k-1)*sh, on=hz&&hz.unit.id===u.id&&hz.shelf===k;
+      const y=TOP+(k-1)*sh, on=isHi(u.id,k);
       const ps=shelfProjects(u.id,k);
       out+=`<g data-act="shelf" data-unit="${esc(u.id)}" data-shelf="${k}">
         <rect x="${x+3}" y="${y+2}" width="${w-6}" height="${sh-6}" rx="3" fill="${on?'#e3eeea':'transparent'}" stroke="${on?'#2f5d50':'none'}" stroke-width="2"/>
@@ -892,7 +893,7 @@ function planSvg(hiUnit){
     <line x1="${doorX+doorW}" y1="${y1}" x2="${doorX+doorW}" y2="${y1-doorW}" stroke="#b9b5aa" stroke-width="2"/>
     <text x="${doorX+doorW/2}" y="${H-2}" text-anchor="middle" font-size="11" fill="#6b6a64" font-weight="600">DOOR</text>`;
   rects.forEach(({u,x,y,w,h,v})=>{
-    const on=u.id===hiUnit, cx=x+w/2, cy=y+h/2;
+    const on=(hiUnit||[]).includes(u.id), cx=x+w/2, cy=y+h/2;
     const room=(v?h:w)-10, fs=Math.max(8,Math.min(12,room/(u.name.length*0.62)));
     const maxc=Math.floor(room/(fs*0.62)), nm=esc(u.name.length>maxc?u.name.slice(0,Math.max(1,maxc-1))+'…':u.name);
     out+=`<g data-act="unitjump" data-unit="${esc(u.id)}">
@@ -905,7 +906,8 @@ function planSvg(hiUnit){
 }
 function renderMap(){
   const v=$('#view'), units=S.map.units||[];
-  const hi=S.mapHi, hz=hi?zoneOf(hi.project):null;
+  const hi=S.mapHi, hs=hi?spotsOf(hi.project):[], hz=hs[0]||null;
+  const isHi=(uid,n)=>hs.some(z=>z.unit.id===uid&&z.shelf===n), hiUnit=uid=>hs.some(z=>z.unit.id===uid);
   const projs=projects();
   const unplaced=projs.filter(p=>!zoneOf(p) && piecesFor(p)>0);
   let html=`<div class="filters">
@@ -913,31 +915,31 @@ function renderMap(){
     <button class="btn" data-act="editlayout">Edit layout</button></div>`;
   if(hi){
     html+= hz
-      ? `<div class="scan-banner" style="margin-top:0;margin-bottom:14px"><span>📍 ${esc(hi.label)} → <b>${esc(spotText(hz))}</b></span><button class="btn" data-act="clearhi">Clear</button></div>`
+      ? `<div class="scan-banner" style="margin-top:0;margin-bottom:14px"><span>📍 ${esc(hi.label)} → <b>${esc(spotsText(hi.project))}</b></span><button class="btn" data-act="clearhi">Clear</button></div>`
       : `<div class="scan-banner out-banner" style="margin-top:0;margin-bottom:14px"><span>${esc(hi.project||'This item')} doesn’t have a spot yet. Tap the shelf where it goes to assign it.</span><button class="btn" data-act="clearhi">Clear</button></div>`;
   }
   if(unplaced.length && !hi) html+=`<div class="notice" style="margin-top:0">Not on the map yet: ${unplaced.map(p=>`<span class="chip">${esc(p)}</span>`).join(' ')}<br><span style="font-size:13px">Tap a shelf below to give a project its spot.</span></div>`;
-  html+=`<div class="plan">${planSvg(hz?hz.unit.id:null)}</div>`;
+  html+=`<div class="plan">${planSvg(hs.map(z=>z.unit.id))}</div>`;
   const walls=Object.keys(WALLS).filter(w=>units.some(u=>(u.wall||'back')===w));
   if(hz && S.mapScroll) S.mapWall=hz.unit.wall||'back';
   if(!walls.includes(S.mapWall)) S.mapWall = hz ? (hz.unit.wall||'back') : (walls.includes('back')?'back':walls[0]||'');
   if(walls.length){
-    html+=`<div class="plan"><div class="tabs" style="padding:0 0 8px">${walls.map(w=>`<button class="tab ${w===S.mapWall?'on':''}" data-act="wall" data-wall="${w}">${WALLS[w]} wall</button>`).join('')}</div>
+    html+=`<div class="plan"><div class="tabs" style="padding:0 0 8px">${walls.map(w=>`<button class="tab ${w===S.mapWall?'on':''}" data-act="wall" data-wall="${w}">${WALLS[w]} wall${hs.some(z=>(z.unit.wall||'back')===w)?' 📍':''}</button>`).join('')}</div>
       <div class="sub" style="margin:0 0 6px">${esc(WALL_FACE[S.mapWall])} · tap a shelf to set what goes there</div>
-      ${elevSvg(S.mapWall, hz)}</div>`;
+      ${elevSvg(S.mapWall, isHi)}</div>`;
   }
   const order={back:0,left:1,right:2,front:3};
-  html+=`<div class="units">${[...units].sort((a,b)=>(hz?(b.id===hz.unit.id)-(a.id===hz.unit.id):0)||(order[a.wall]??9)-(order[b.wall]??9)).map(u=>{
+  html+=`<div class="units">${[...units].sort((a,b)=>(hiUnit(b.id)-hiUnit(a.id))||(order[a.wall]??9)-(order[b.wall]??9)).map(u=>{
     let rows='';
     for(let n=1;n<=u.shelves;n++){
-      const on=hz && hz.unit.id===u.id && hz.shelf===n;
+      const on=isHi(u.id,n);
       const ps=shelfProjects(u.id,n);
       rows+=`<button class="shelf ${on?'hi':''}" data-act="shelf" data-unit="${esc(u.id)}" data-shelf="${n}">
         <span class="sn">Shelf ${n}${n===1?'<br>top':n===u.shelves&&n>1?'<br>bottom':''}</span>
         <span class="sp">${ps.length?ps.map(p=>`<span class="chip">${esc(p)} · ${piecesFor(p)}</span>`).join(''):'<em>Empty</em>'}</span>
         ${on?'<span class="here">HERE</span>':''}</button>`;
     }
-    return `<div class="unit-card ${hz&&hz.unit.id===u.id?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall${u.depth==='deep'?' · deep':''}${u.size&&u.size!=='full'?' · half':''}${u.blocked?' · hard to reach':''}</span></div>${rows}</div>`;
+    return `<div class="unit-card ${hiUnit(u.id)?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall${u.depth==='deep'?' · deep':''}${u.size&&u.size!=='full'?' · half':''}${u.blocked?' · hard to reach':''}</span></div>${rows}</div>`;
   }).join('')}</div>`;
   v.innerHTML=html;
   $('#mf').addEventListener('change', e=>{ const p=e.target.value; if(!p){ S.mapHi=null; renderMap(); return; } S.mapHi={project:p,label:p}; S.mapScroll=true; renderMap(); });
@@ -953,10 +955,10 @@ function openShelf(uid, n){
   const want = S.mapHi && S.mapHi.project && !zoneOf(S.mapHi.project) ? S.mapHi.project : null;
   modal(`<h2>${esc(u.name)} · Shelf ${n}</h2><div class="sub">Check the projects that live on this shelf. Every item in that project will point here.</div>
     <form id="f"><div style="max-height:50vh;overflow:auto">${projs.length?projs.map(p=>{
-      const z=zoneOf(p), here=z&&z.unit.id===uid&&z.shelf===n;
-      return `<label class="chk"><input type="checkbox" name="p" value="${esc(p)}" ${here||p===want?'checked':''}> ${esc(p)}<small>${here?'here now':z?'now: '+esc(spotText(z)):'no spot yet'}</small></label>`;
+      const sp=spotsOf(p), here=sp.some(z=>z.unit.id===uid&&z.shelf===n), others=sp.filter(z=>!(z.unit.id===uid&&z.shelf===n));
+      return `<label class="chk"><input type="checkbox" name="p" value="${esc(p)}" ${here||p===want?'checked':''}> ${esc(p)}<small>${others.length?(here?'also: ':'now: ')+esc(others.map(spotText).join(' + ')):here?'only here':'no spot yet'}</small></label>`;
     }).join(''):'<div class="sub">No projects yet.</div>'}</div>
-    <div class="hint">Checking a project that’s somewhere else moves it to this shelf.</div>
+    <div class="hint">A project can be on more than one shelf — checking it here adds this shelf and keeps its other spots.</div>
     <div class="err" id="err"></div>
     <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`,
   (m,close)=>{
@@ -964,8 +966,9 @@ function openShelf(uid, n){
       e.preventDefault();
       const checked=new Set([...m.querySelectorAll('input[name=p]:checked')].map(x=>x.value));
       const zones={...(S.map.zones||{})};
-      projs.forEach(p=>{ const z=zones[p]; const here=z&&z.unit===uid&&z.shelf===n;
-        if(checked.has(p)) zones[p]={unit:uid, shelf:n}; else if(here) delete zones[p]; });
+      projs.forEach(p=>{ let list=rawSpots(zones[p]).filter(z=>!(z.unit===uid&&z.shelf===n));
+        if(checked.has(p)) list.push({unit:uid, shelf:n});
+        if(list.length) zones[p]=list; else delete zones[p]; });
       const btn=e.target.querySelector('.btn.primary'); btn.disabled=true;
       try{ await saveMap({units:S.map.units, zones}); close(); toast('Shelf saved'); if(S.mapHi && checked.has(S.mapHi.project)) S.mapScroll=true; renderMap(); }
       catch(ex){ m.querySelector('#err').textContent=ex.message; btn.disabled=false; }
@@ -1012,7 +1015,7 @@ function openLayout(){
       }
       if(new Set(units.map(u=>norm(u.name))).size!==units.length){ err.textContent='Give each shelving unit a different name.'; return; }
       const zones={};
-      Object.entries(S.map.zones||{}).forEach(([p,z])=>{ const u=units.find(x=>x.id===z.unit); if(u && z.shelf<=u.shelves) zones[p]=z; });
+      Object.entries(S.map.zones||{}).forEach(([p,z])=>{ const list=rawSpots(z).filter(z=>{ const u=units.find(x=>x.id===z.unit); return u && z.shelf<=u.shelves; }); if(list.length) zones[p]=list; });
       const btn=e.target.querySelector('.btn.primary'); btn.disabled=true;
       try{ await saveMap({units, zones}); close(); toast('Layout saved'); renderMap(); }
       catch(ex){ err.textContent=ex.message; btn.disabled=false; }
