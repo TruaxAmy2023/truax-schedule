@@ -150,7 +150,7 @@ const S = {
   pass: store.get('pass') || '', me: store.get('name') || '',
   items:[], log:[], loaded:false, status:'ok',
   tab:'items', q:'', project:'', group:'project', showEmpty:false,
-  openHist:new Set(), map:{units:[],zones:{}}, mapHi:null, mapScroll:false, focus:null, outMode:false, countFilter:'', countVals:{}
+  openHist:new Set(), map:{units:[],zones:{}}, mapHi:null, mapScroll:false, mapWall:'', focus:null, outMode:false, countFilter:'', countVals:{}
 };
 
 const $ = s => document.querySelector(s);
@@ -812,6 +812,57 @@ function openProjLabel(p){
 
 /* ===== clicks ===== */
 /* ===== map ===== */
+const WALL_FACE={back:'Facing the back wall', left:'Facing the left wall', right:'Facing the right wall', front:'Facing the door wall'};
+function wallSpans(list){
+  // fractions along the wall in plan order (back→door for side walls, left→right for back/front)
+  const n=list.length, g=0.012, out=[];
+  if(!n) return out;
+  if(n===1 && list[0].size && list[0].size!=='full'){ const sz=list[0].size; out.push({u:list[0], a:sz==='start'?0:sz==='end'?0.5:0.25, len:0.5}); return out; }
+  const len=(1-(n-1)*g)/n; list.forEach((u,k)=>out.push({u, a:k*(len+g), len}));
+  return out;
+}
+function elevSvg(wall, hz){
+  const list=(S.map.units||[]).filter(u=>(u.wall||'back')===wall);
+  const W=400, H=270, X0=14, X1=W-14, TOP=26, FLOOR=H-22, span=X1-X0;
+  const mirror = wall==='left' || wall==='front';
+  let out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(WALL_FACE[wall])}">
+    <defs><pattern id="hatch2" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f3f1eb"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d6d2c6" stroke-width="3"/></pattern></defs>
+    <rect x="${X0}" y="${TOP-10}" width="${span}" height="${FLOOR-TOP+10}" fill="#fbfaf7"/>
+    <line x1="${X0-6}" y1="${FLOOR}" x2="${X1+6}" y2="${FLOOR}" stroke="#1c1c1a" stroke-width="3"/>
+    <text x="${X0}" y="${H-5}" font-size="10" fill="#6b6a64">${esc(mirror?(wall==='left'?'← door end':'← right side'):(wall==='back'?'← left wall':'← back end'))}</text>
+    <text x="${X1}" y="${H-5}" font-size="10" fill="#6b6a64" text-anchor="end">${esc(mirror?(wall==='left'?'back end →':'left side →'):(wall==='back'?'right wall →':'door end →'))}</text>`;
+  if(!list.length) return out+`<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="#6b6a64">No shelving on this wall</text></svg>`;
+  wallSpans(list).forEach(({u,a,len})=>{
+    const fa = mirror ? 1-a-len : a;
+    const x=X0+fa*span, w=len*span, n=u.shelves, sh=(FLOOR-TOP)/n;
+    const fit=(t,px,fs)=>{ const m=Math.floor(px/(fs*0.6)); return t.length>m?t.slice(0,Math.max(1,m-1))+'…':t; };
+    out+=`<text x="${x+w/2}" y="${TOP-14}" text-anchor="middle" font-size="11" font-weight="700" fill="#1c1c1a">${esc(fit(u.name+(u.depth==='deep'?' (deep)':''),w,11))}</text>`;
+    out+=`<rect x="${x}" y="${TOP}" width="${w}" height="${FLOOR-TOP}" fill="${u.blocked?'url(#hatch2)':'#fff'}" stroke="#cfccc2"/>`;
+    for(let k=1;k<=n;k++){
+      const y=TOP+(k-1)*sh, on=hz&&hz.unit.id===u.id&&hz.shelf===k;
+      const ps=shelfProjects(u.id,k);
+      out+=`<g data-act="shelf" data-unit="${esc(u.id)}" data-shelf="${k}">
+        <rect x="${x+3}" y="${y+2}" width="${w-6}" height="${sh-6}" rx="3" fill="${on?'#e3eeea':'transparent'}" stroke="${on?'#2f5d50':'none'}" stroke-width="2"/>
+        <rect x="${x}" y="${y+sh-4}" width="${w}" height="4" fill="${on?'#2f5d50':'#8a8577'}"/>
+        <text x="${x+5}" y="${y+12}" font-size="9" fill="#9a968a">${k}</text>`;
+      // project boxes on the shelf
+      const bh=Math.min(20, sh-12), by=y+sh-4-bh-1; let bx=x+16; const maxX=x+w-4;
+      ps.forEach((p,idx)=>{
+        if(bx>maxX-14) return;
+        const left=ps.length-idx;
+        const label = (bx+40>maxX && left>1) ? `+${left}` : p;
+        const fs=Math.min(10, bh*0.6), want=label.length*fs*0.6+10, bw=Math.min(want, maxX-bx);
+        out+=`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="3" fill="${on?'#2f5d50':'#e3eeea'}" stroke="${on?'#2f5d50':'#b9d3ca'}"/>
+          <text x="${bx+bw/2}" y="${by+bh/2}" text-anchor="middle" dominant-baseline="middle" font-size="${fs.toFixed(1)}" font-weight="600" fill="${on?'#fff':'#2f5d50'}">${esc(fit(label,bw-6,fs))}</text>`;
+        bx+=bw+3;
+        if(label.startsWith('+')) bx=maxX;
+      });
+      if(on) out+=`<text x="${x+w-6}" y="${y+12}" text-anchor="end" font-size="10" font-weight="800" fill="#2f5d50">◀ HERE</text>`;
+      out+='</g>';
+    }
+  });
+  return out+'</svg>';
+}
 function showOnMap(project, label){
   S.tab='map'; S.focus=null; S.outMode=false; clearHash();
   S.mapHi={project:project||'', label:label||project||''}; S.mapScroll=true;
@@ -867,6 +918,14 @@ function renderMap(){
   }
   if(unplaced.length && !hi) html+=`<div class="notice" style="margin-top:0">Not on the map yet: ${unplaced.map(p=>`<span class="chip">${esc(p)}</span>`).join(' ')}<br><span style="font-size:13px">Tap a shelf below to give a project its spot.</span></div>`;
   html+=`<div class="plan">${planSvg(hz?hz.unit.id:null)}</div>`;
+  const walls=Object.keys(WALLS).filter(w=>units.some(u=>(u.wall||'back')===w));
+  if(hz && S.mapScroll) S.mapWall=hz.unit.wall||'back';
+  if(!walls.includes(S.mapWall)) S.mapWall = hz ? (hz.unit.wall||'back') : (walls.includes('back')?'back':walls[0]||'');
+  if(walls.length){
+    html+=`<div class="plan"><div class="tabs" style="padding:0 0 8px">${walls.map(w=>`<button class="tab ${w===S.mapWall?'on':''}" data-act="wall" data-wall="${w}">${WALLS[w]} wall</button>`).join('')}</div>
+      <div class="sub" style="margin:0 0 6px">${esc(WALL_FACE[S.mapWall])} · tap a shelf to set what goes there</div>
+      ${elevSvg(S.mapWall, hz)}</div>`;
+  }
   const order={back:0,left:1,right:2,front:3};
   html+=`<div class="units">${[...units].sort((a,b)=>(hz?(b.id===hz.unit.id)-(a.id===hz.unit.id):0)||(order[a.wall]??9)-(order[b.wall]??9)).map(u=>{
     let rows='';
@@ -976,7 +1035,8 @@ function onViewClick(e){
   }
   else if(a==='clearhi'){ S.mapHi=null; renderMap(); }
   else if(a==='shelf') openShelf(b.dataset.unit, Number(b.dataset.shelf));
-  else if(a==='unitjump'){ const el=document.getElementById('unit-'+b.dataset.unit); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); }
+  else if(a==='wall'){ S.mapWall=b.dataset.wall; renderMap(); }
+  else if(a==='unitjump'){ const uu=unitById(b.dataset.unit); if(uu){ S.mapWall=uu.wall||'back'; renderMap(); } const el=document.getElementById('unit-'+b.dataset.unit); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); }
   else if(a==='editlayout') openLayout();
   else if(a==='showunknown'){ S.project='__unknown__'; S.q=''; renderItems(); }
   else if(a==='clearunknown'){ S.project=''; renderItems(); }
