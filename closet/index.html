@@ -100,7 +100,10 @@
   .shelf .sp em{color:#b3b0a6;font-size:13px}
   .shelf .here{background:var(--accent);color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;letter-spacing:.05em}
   .loc.linkish{border:0;background:none;padding:0;cursor:pointer;font:inherit;font-weight:500;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
-  .lay-row{display:grid;grid-template-columns:1fr 96px 64px auto;gap:6px;align-items:center;margin-bottom:6px}
+  .lay-row{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px}
+  .lay-unit{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px}
+  .lay-unit .lay-row{margin-bottom:0} .lay-unit .lay-row+.lay-row{margin-top:6px}
+  .lay-unit label{font-size:11px;color:var(--muted);font-weight:600;display:block;margin-bottom:2px}
   .lay-row input,.lay-row select{padding:7px 8px}
   .chk{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
   .chk input{width:auto}
@@ -818,14 +821,17 @@ function planSvg(hiUnit){
   const units=S.map.units||[], W=400, H=300, x0=16, y0=16, x1=W-16, y1=H-16, d=48, g=4;
   const by=w=>units.filter(u=>(u.wall||'back')===w);
   const L=by('left'), B=by('back'), R=by('right'), F=by('front');
-  const top=B.length?y0+d:y0, bot=F.length?y1-d:y1;
+  const dep=u=>u.depth==='deep'?d*2:d, wd=list=>list.length?Math.max(...list.map(dep)):0;
+  const top=y0+wd(B), bot=y1-wd(F);
   const rects=[];
-  const split=(list,a,b,fn)=>{ const n=list.length; if(!n) return; const len=(b-a-(n-1)*g)/n; list.forEach((u,k)=>fn(u,a+k*(len+g),len)); };
-  split(B, x0, x1, (u,p,len)=>rects.push({u,x:p,y:y0,w:len,h:d,v:false}));
-  split(L, top+g, bot-g, (u,p,len)=>rects.push({u,x:x0,y:p,w:d,h:len,v:true}));
-  split(R, top+g, bot-g, (u,p,len)=>rects.push({u,x:x1-d,y:p,w:d,h:len,v:true}));
+  const split=(list,a,b,fn)=>{ const n=list.length; if(!n) return;
+    if(n===1 && list[0].size && list[0].size!=='full'){ const len=(b-a)/2, sz=list[0].size; fn(list[0], sz==='start'?a:sz==='end'?b-len:a+(b-a)/4, len); return; }
+    const len=(b-a-(n-1)*g)/n; list.forEach((u,k)=>fn(u,a+k*(len+g),len)); };
+  split(B, x0, x1, (u,p,len)=>rects.push({u,x:p,y:y0,w:len,h:dep(u),v:false}));
+  split(L, top+g, bot-g, (u,p,len)=>rects.push({u,x:x0,y:p,w:dep(u),h:len,v:true}));
+  split(R, top+g, bot-g, (u,p,len)=>rects.push({u,x:x1-dep(u),y:p,w:dep(u),h:len,v:true}));
   const doorW=86, fEnd = F.length ? x1-doorW-24 : x0;
-  split(F, x0, fEnd, (u,p,len)=>rects.push({u,x:p,y:y1-d,w:len,h:d,v:false}));
+  split(F, x0, fEnd, (u,p,len)=>rects.push({u,x:p,y:y1-dep(u),w:len,h:dep(u),v:false}));
   const doorX = F.length ? x1-doorW-12 : (W-doorW)/2;
   let out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Closet floor plan">
     <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="#fbfaf7" stroke="#1c1c1a" stroke-width="3" rx="4"/>
@@ -870,7 +876,7 @@ function renderMap(){
         <span class="sp">${ps.length?ps.map(p=>`<span class="chip">${esc(p)} · ${piecesFor(p)}</span>`).join(''):'<em>Empty</em>'}</span>
         ${on?'<span class="here">HERE</span>':''}</button>`;
     }
-    return `<div class="unit-card ${hz&&hz.unit.id===u.id?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall</span></div>${rows}</div>`;
+    return `<div class="unit-card ${hz&&hz.unit.id===u.id?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall${u.depth==='deep'?' · deep':''}${u.size&&u.size!=='full'?' · half':''}</span></div>${rows}</div>`;
   }).join('')}</div>`;
   v.innerHTML=html;
   $('#mf').addEventListener('change', e=>{ const p=e.target.value; if(!p){ S.mapHi=null; renderMap(); return; } S.mapHi={project:p,label:p}; S.mapScroll=true; renderMap(); });
@@ -907,22 +913,27 @@ function openShelf(uid, n){
 }
 function openLayout(){
   let rows=(S.map.units||[]).map(u=>({...u}));
-  const rowHtml=(u,k)=>`<div class="lay-row" data-k="${k}">
-      <input data-f="name" maxlength="40" value="${esc(u.name)}" placeholder="e.g. Back wall">
-      <select data-f="wall">${Object.entries(WALLS).map(([w,l])=>`<option value="${w}" ${u.wall===w?'selected':''}>${l}</option>`).join('')}</select>
-      <input data-f="shelves" type="number" min="1" max="12" value="${u.shelves}" title="Shelves">
-      <button type="button" class="btn ghost danger sm" data-rm="${k}">✕</button></div>`;
-  modal(`<h2>Edit closet layout</h2><div class="sub">One row per shelving unit: its name, which wall it’s on, and how many shelves (shelf 1 is the top).</div>
-    <form id="f"><div class="lay-row" style="font-size:12px;color:var(--muted);font-weight:600"><span>Name</span><span>Wall</span><span>Shelves</span><span></span></div>
-    <div id="rows"></div>
+  const SIZES=[['full','Full length'],['start','Half · left / back end'],['mid','Half · middle'],['end','Half · right / door end']];
+  const rowHtml=(u,k)=>`<div class="lay-unit" data-k="${k}">
+      <div class="lay-row" style="grid-template-columns:1fr auto"><input data-f="name" maxlength="40" value="${esc(u.name)}" placeholder="e.g. Back wall"><button type="button" class="btn ghost danger sm" data-rm="${k}">✕</button></div>
+      <div class="lay-row" style="grid-template-columns:1fr 70px">
+        <div><label>Wall</label><select data-f="wall">${Object.entries(WALLS).map(([w,l])=>`<option value="${w}" ${u.wall===w?'selected':''}>${l}</option>`).join('')}</select></div>
+        <div><label>Shelves</label><input data-f="shelves" type="number" min="1" max="12" value="${u.shelves}"></div></div>
+      <div class="lay-row" style="grid-template-columns:1fr 1fr">
+        <div><label>Length</label><select data-f="size">${SIZES.map(([v,l])=>`<option value="${v}" ${(u.size||'full')===v?'selected':''}>${l}</option>`).join('')}</select></div>
+        <div><label>Depth</label><select data-f="depth"><option value="normal">Standard</option><option value="deep" ${u.depth==='deep'?'selected':''}>Deep (2×)</option></select></div></div>
+    </div>`;
+  modal(`<h2>Edit closet layout</h2><div class="sub">One box per shelving unit: its name, wall, number of shelves (shelf 1 is the top), length along the wall and depth.</div>
+    <form id="f"><div id="rows"></div>
     <button type="button" class="btn sm" id="addU">+ Add shelving unit</button>
     <div class="hint">Removing a unit or shelves takes its projects off the map until you give them a new spot.</div>
     <div class="err" id="err"></div>
     <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save layout</button></div></form>`,
   (m,close)=>{
     const box=m.querySelector('#rows');
-    const read=()=>{ box.querySelectorAll('.lay-row').forEach(r=>{ const u=rows[+r.dataset.k];
-      u.name=r.querySelector('[data-f=name]').value; u.wall=r.querySelector('[data-f=wall]').value; u.shelves=r.querySelector('[data-f=shelves]').value; }); };
+    const read=()=>{ box.querySelectorAll('.lay-unit').forEach(r=>{ const u=rows[+r.dataset.k];
+      u.name=r.querySelector('[data-f=name]').value; u.wall=r.querySelector('[data-f=wall]').value; u.shelves=r.querySelector('[data-f=shelves]').value;
+      u.size=r.querySelector('[data-f=size]').value; u.depth=r.querySelector('[data-f=depth]').value; }); };
     const draw=()=>{ box.innerHTML=rows.map(rowHtml).join('') || '<div class="sub">No shelving units.</div>'; };
     draw();
     box.addEventListener('click', e=>{ const b=e.target.closest('[data-rm]'); if(!b) return; read(); rows.splice(+b.dataset.rm,1); draw(); });
@@ -935,7 +946,7 @@ function openLayout(){
         const name=String(u.name).trim(), sh=parseInt(u.shelves,10);
         if(!name){ err.textContent='Every shelving unit needs a name.'; return; }
         if(!(sh>=1&&sh<=12)){ err.textContent=`${name}: shelves must be 1–12.`; return; }
-        units.push({id:u.id, name, wall:WALLS[u.wall]?u.wall:'back', shelves:sh});
+        units.push({id:u.id, name, wall:WALLS[u.wall]?u.wall:'back', shelves:sh, size:['start','mid','end'].includes(u.size)?u.size:'full', depth:u.depth==='deep'?'deep':'normal'});
       }
       if(new Set(units.map(u=>norm(u.name))).size!==units.length){ err.textContent='Give each shelving unit a different name.'; return; }
       const zones={};
