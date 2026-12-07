@@ -834,6 +834,7 @@ function planSvg(hiUnit){
   split(F, x0, fEnd, (u,p,len)=>rects.push({u,x:p,y:y1-dep(u),w:len,h:dep(u),v:false}));
   const doorX = F.length ? x1-doorW-12 : (W-doorW)/2;
   let out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Closet floor plan">
+    <defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f3f1eb"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d6d2c6" stroke-width="3"/></pattern></defs>
     <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="#fbfaf7" stroke="#1c1c1a" stroke-width="3" rx="4"/>
     <rect x="${doorX}" y="${y1-3}" width="${doorW}" height="6" fill="#fbfaf7"/>
     <path d="M${doorX} ${y1} A${doorW} ${doorW} 0 0 1 ${doorX+doorW} ${y1-doorW}" fill="none" stroke="#b9b5aa" stroke-dasharray="4 4"/>
@@ -841,10 +842,11 @@ function planSvg(hiUnit){
     <text x="${doorX+doorW/2}" y="${H-2}" text-anchor="middle" font-size="11" fill="#6b6a64" font-weight="600">DOOR</text>`;
   rects.forEach(({u,x,y,w,h,v})=>{
     const on=u.id===hiUnit, cx=x+w/2, cy=y+h/2;
-    const nm=esc(u.name.length>18?u.name.slice(0,17)+'…':u.name);
+    const room=(v?h:w)-10, fs=Math.max(8,Math.min(12,room/(u.name.length*0.62)));
+    const maxc=Math.floor(room/(fs*0.62)), nm=esc(u.name.length>maxc?u.name.slice(0,Math.max(1,maxc-1))+'…':u.name);
     out+=`<g data-act="unitjump" data-unit="${esc(u.id)}">
-      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${on?'#2f5d50':'#ece9e1'}" stroke="${on?'#2f5d50':'#cfccc2'}"/>
-      <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="600" fill="${on?'#fff':'#1c1c1a'}" ${v?`transform="rotate(-90 ${cx} ${cy})"`:''}>${nm}</text>
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${on?'#2f5d50':u.blocked?'url(#hatch)':'#ece9e1'}" stroke="${on?'#2f5d50':'#cfccc2'}" ${u.blocked&&!on?'stroke-dasharray="4 3"':''}/>
+      <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="${fs.toFixed(1)}" font-weight="600" fill="${on?'#fff':'#1c1c1a'}" ${v?`transform="rotate(-90 ${cx} ${cy})"`:''}>${nm}</text>
     </g>`;
   });
   if(!units.length) out+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="#6b6a64">No shelving yet — tap “Edit layout”</text>`;
@@ -876,7 +878,7 @@ function renderMap(){
         <span class="sp">${ps.length?ps.map(p=>`<span class="chip">${esc(p)} · ${piecesFor(p)}</span>`).join(''):'<em>Empty</em>'}</span>
         ${on?'<span class="here">HERE</span>':''}</button>`;
     }
-    return `<div class="unit-card ${hz&&hz.unit.id===u.id?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall${u.depth==='deep'?' · deep':''}${u.size&&u.size!=='full'?' · half':''}</span></div>${rows}</div>`;
+    return `<div class="unit-card ${hz&&hz.unit.id===u.id?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall${u.depth==='deep'?' · deep':''}${u.size&&u.size!=='full'?' · half':''}${u.blocked?' · hard to reach':''}</span></div>${rows}</div>`;
   }).join('')}</div>`;
   v.innerHTML=html;
   $('#mf').addEventListener('change', e=>{ const p=e.target.value; if(!p){ S.mapHi=null; renderMap(); return; } S.mapHi={project:p,label:p}; S.mapScroll=true; renderMap(); });
@@ -922,6 +924,7 @@ function openLayout(){
       <div class="lay-row" style="grid-template-columns:1fr 1fr">
         <div><label>Length</label><select data-f="size">${SIZES.map(([v,l])=>`<option value="${v}" ${(u.size||'full')===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <div><label>Depth</label><select data-f="depth"><option value="normal">Standard</option><option value="deep" ${u.depth==='deep'?'selected':''}>Deep (2×)</option></select></div></div>
+      <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;color:var(--ink);font-weight:500"><input type="checkbox" data-f="blocked" style="width:auto" ${u.blocked?'checked':''}> Hard to reach (blocked by another shelf)</label>
     </div>`;
   modal(`<h2>Edit closet layout</h2><div class="sub">One box per shelving unit: its name, wall, number of shelves (shelf 1 is the top), length along the wall and depth.</div>
     <form id="f"><div id="rows"></div>
@@ -933,7 +936,7 @@ function openLayout(){
     const box=m.querySelector('#rows');
     const read=()=>{ box.querySelectorAll('.lay-unit').forEach(r=>{ const u=rows[+r.dataset.k];
       u.name=r.querySelector('[data-f=name]').value; u.wall=r.querySelector('[data-f=wall]').value; u.shelves=r.querySelector('[data-f=shelves]').value;
-      u.size=r.querySelector('[data-f=size]').value; u.depth=r.querySelector('[data-f=depth]').value; }); };
+      u.size=r.querySelector('[data-f=size]').value; u.depth=r.querySelector('[data-f=depth]').value; u.blocked=r.querySelector('[data-f=blocked]').checked; }); };
     const draw=()=>{ box.innerHTML=rows.map(rowHtml).join('') || '<div class="sub">No shelving units.</div>'; };
     draw();
     box.addEventListener('click', e=>{ const b=e.target.closest('[data-rm]'); if(!b) return; read(); rows.splice(+b.dataset.rm,1); draw(); });
@@ -946,7 +949,7 @@ function openLayout(){
         const name=String(u.name).trim(), sh=parseInt(u.shelves,10);
         if(!name){ err.textContent='Every shelving unit needs a name.'; return; }
         if(!(sh>=1&&sh<=12)){ err.textContent=`${name}: shelves must be 1–12.`; return; }
-        units.push({id:u.id, name, wall:WALLS[u.wall]?u.wall:'back', shelves:sh, size:['start','mid','end'].includes(u.size)?u.size:'full', depth:u.depth==='deep'?'deep':'normal'});
+        units.push({id:u.id, name, wall:WALLS[u.wall]?u.wall:'back', shelves:sh, size:['start','mid','end'].includes(u.size)?u.size:'full', depth:u.depth==='deep'?'deep':'normal', blocked:!!u.blocked});
       }
       if(new Set(units.map(u=>norm(u.name))).size!==units.length){ err.textContent='Give each shelving unit a different name.'; return; }
       const zones={};
