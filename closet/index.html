@@ -83,6 +83,28 @@
   .count-row .exp{text-align:center;font-weight:600}
   .count-row .exp small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
   .diff-neg{color:var(--danger);font-weight:600} .diff-pos{color:var(--in);font-weight:600}
+  /* map */
+  .plan{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px;margin-bottom:14px}
+  .plan svg{width:100%;height:auto;display:block;max-height:340px}
+  .plan svg [data-act]{cursor:pointer}
+  .units{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:24px}
+  .unit-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;scroll-margin-top:140px}
+  .unit-card.hi{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .unit-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;margin-bottom:8px}
+  .unit-h span{font-size:12px;color:var(--muted);font-weight:500}
+  .shelf{display:grid;grid-template-columns:78px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;background:#faf9f6;border:1px solid var(--line);border-bottom-width:4px;border-bottom-color:#cfccc2;border-radius:8px;padding:9px 10px;margin-bottom:6px;cursor:pointer;min-height:48px}
+  .shelf:hover{border-color:#cfccc2}
+  .shelf.hi{background:var(--accent-soft);border-color:var(--accent);border-bottom-color:var(--accent);scroll-margin-top:160px}
+  .shelf .sn{font-size:12px;color:var(--muted);font-weight:600;line-height:1.2}
+  .shelf .sp{display:flex;flex-wrap:wrap;gap:4px}
+  .shelf .sp em{color:#b3b0a6;font-size:13px}
+  .shelf .here{background:var(--accent);color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;letter-spacing:.05em}
+  .loc.linkish{border:0;background:none;padding:0;cursor:pointer;font:inherit;font-weight:500;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+  .lay-row{display:grid;grid-template-columns:1fr 96px 64px auto;gap:6px;align-items:center;margin-bottom:6px}
+  .lay-row input,.lay-row select{padding:7px 8px}
+  .chk{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .chk input{width:auto}
+  .chk small{color:var(--muted);margin-left:auto;font-size:12px;text-align:right}
   /* login */
   .login{max-width:380px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
   .login h1{margin-bottom:4px}
@@ -125,7 +147,7 @@ const S = {
   pass: store.get('pass') || '', me: store.get('name') || '',
   items:[], log:[], loaded:false, status:'ok',
   tab:'items', q:'', project:'', group:'project', showEmpty:false,
-  openHist:new Set(), focus:null, outMode:false, countFilter:'', countVals:{}
+  openHist:new Set(), map:{units:[],zones:{}}, mapHi:null, mapScroll:false, focus:null, outMode:false, countFilter:'', countVals:{}
 };
 
 const $ = s => document.querySelector(s);
@@ -160,6 +182,7 @@ async function refresh(){
     const st = await rpc('closet_state', {p_pass:S.pass});
     S.items = st.items || [];
     S.log = (st.log || []).sort((a,b)=>new Date(b.at)-new Date(a.at));
+    if(st.map && Array.isArray(st.map.units)) S.map = {units:st.map.units, zones:st.map.zones||{}};
     S.loaded = true; S.status='ok';
   }catch(e){
     if(e.badPass){ logout('The passcode has changed — enter the new one.'); return; }
@@ -181,6 +204,18 @@ function onHand(itemId){
 const isUnknownProj=p=>!String(p||'').trim() || /^(unknown|tbd|n\/?a|\?+)$/i.test(String(p).trim());
 function projects(){ return [...new Set(S.items.map(i=>i.project).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
 function locations(){ return [...new Set(S.items.map(i=>i.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
+const WALLS={left:'Left',back:'Back',right:'Right',front:'Front'};
+function unitById(id){ return (S.map.units||[]).find(u=>u.id===id); }
+function zoneOf(project){
+  if(!project) return null;
+  const z=(S.map.zones||{})[project]; if(!z) return null;
+  const u=unitById(z.unit); if(!u || !(z.shelf>=1 && z.shelf<=u.shelves)) return null;
+  return {unit:u, shelf:z.shelf};
+}
+function spotText(z){ return `${z.unit.name} · Shelf ${z.shelf}`; }
+function locOf(i){ const z=zoneOf(i.project); return [z?spotText(z):'', i.location||''].filter(Boolean).join(' · '); }
+function shelfProjects(uid,n){ return projects().filter(p=>{ const z=zoneOf(p); return z && z.unit.id===uid && z.shelf===n; }); }
+function piecesFor(p){ return S.items.filter(i=>i.project===p).reduce((a,i)=>a+Math.max(0,onHand(i.id)),0); }
 function itemById(id){ return S.items.find(i=>i.id===id); }
 function codeOf(i){ return String(i.code||'').toUpperCase(); }
 function barcodeOf(i){ return String(i.barcode||'').trim() || codeOf(i); }
@@ -258,6 +293,7 @@ function renderShell(){
       </div>
       <div class="tabs">
         <button class="tab" data-tab="items">Items</button>
+        <button class="tab" data-tab="map">Map</button>
         <button class="tab" data-tab="activity">Activity</button>
         <button class="tab" data-tab="count">Count</button>
         <button class="tab" data-tab="tools">Labels &amp; signs</button>
@@ -277,6 +313,7 @@ function render(){
   document.querySelectorAll('.tab[data-tab]').forEach(t=>t.classList.toggle('on', t.dataset.tab===S.tab));
   if(!S.loaded){ $('#view').innerHTML='<div class="empty-state">Loading…</div>'; return; }
   if(S.tab==='items') renderItems();
+  else if(S.tab==='map') renderMap();
   else if(S.tab==='activity') renderActivity();
   else if(S.tab==='count') renderCount();
   else renderTools();
@@ -355,7 +392,8 @@ function renderItems(){
         const kitBtns = grouping==='project' && g!=='No project'
           ? `<button class="btn ghost sm" data-act="projlabel" data-proj="${esc(g)}">Kit QR</button>`+(groups[g].some(i=>i.qty>0)?`<button class="btn ghost sm" data-act="allout" data-proj="${esc(g)}">Take all out</button>`:'')
           : '';
-        html+=`<div class="group-h"><span>${esc(g)} · ${groups[g].length}</span>${kitBtns}</div>`;
+        const gz = grouping==='project' ? zoneOf(g) : null;
+        html+=`<div class="group-h"><span>${esc(g)} · ${groups[g].length}${gz?` · <a href="#" data-act="whereproj" data-proj="${esc(g)}" style="color:var(--accent);text-decoration:none">📍 ${esc(spotText(gz))}</a>`:''}</span>${kitBtns}</div>`;
       }
       groups[g].sort((a,b)=>String(a.name).localeCompare(String(b.name))).forEach(i=>{ html+=itemCard(i); });
     });
@@ -386,7 +424,9 @@ function itemCard(i){
     <div><div class="name">${esc(i.name)} <span class="code">${esc(codeOf(i))}</span></div></div>
     <div class="qty"><b>${i.qty}</b><span>on hand</span></div>
     <div class="meta">
-      <span class="loc">${PIN}${esc(i.location||'No location set')}</span>
+      ${zoneOf(i.project)
+        ? `<button class="loc linkish" data-act="where" data-id="${esc(i.id)}">${PIN}${esc(locOf(i))}</button>`
+        : `<span class="loc">${PIN}${esc(i.location||'No spot on the map yet')}</span>`}
       ${i.project?`<span class="chip">${esc(i.project)}</span>`:''}
       ${i.barcode?`<span class="code">▮▯▮ ${esc(i.barcode)}</span>`:''}
     </div>
@@ -394,6 +434,7 @@ function itemCard(i){
     <div class="actions">
       ${outFirst?outBtn+inBtn:inBtn+outBtn}
       <button class="btn" data-act="edit" data-id="${esc(i.id)}">Edit / Move</button>
+      <button class="btn ghost" data-act="where" data-id="${esc(i.id)}">Show on map</button>
       <button class="btn ghost" data-act="label" data-id="${esc(i.id)}">Label</button>
       <button class="btn ghost" data-act="hist" data-id="${esc(i.id)}">${open?'Hide history':'History'}</button>
     </div>
@@ -545,12 +586,12 @@ function makeItemLabels(items, kind){
   if(!items.length){ toast('No items to label.'); return; }
   if(!libsOk()) return;
   const doc=avery(items, (doc,it,x,y,W,H)=>{
-    if(kind==='qr') labelQr(doc,it,x,y,W,H,itemUrl(it),it.name,it.project,it.location?'Loc: '+it.location:'',codeOf(it));
+    if(kind==='qr') labelQr(doc,it,x,y,W,H,itemUrl(it),it.name,it.project,locOf(it)?'Loc: '+locOf(it):'',codeOf(it));
     else {
       const pad=0.1, tw=W-pad*2;
       doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text(doc.splitTextToSize(String(it.name||''), tw)[0], x+pad, y+0.16);
       doc.setFont('helvetica','normal'); doc.setFontSize(6.5);
-      const sub=[it.project, it.location?('Loc: '+it.location):''].filter(Boolean).join('  ·  ');
+      const sub=[it.project, locOf(it)?('Loc: '+locOf(it)):''].filter(Boolean).join('  ·  ');
       if(sub) doc.text(doc.splitTextToSize(sub, tw)[0], x+pad, y+0.28);
       const cv=barcodeCanvas(barcodeOf(it)) || barcodeCanvas(codeOf(it));
       if(cv){ const maxH=0.6; let w=maxH*cv.width/cv.height, h=maxH; if(w>tw){ w=tw; h=tw*cv.height/cv.width; }
@@ -767,6 +808,145 @@ function openProjLabel(p){
 }
 
 /* ===== clicks ===== */
+/* ===== map ===== */
+function showOnMap(project, label){
+  S.tab='map'; S.focus=null; S.outMode=false; clearHash();
+  S.mapHi={project:project||'', label:label||project||''}; S.mapScroll=true;
+  render();
+}
+function planSvg(hiUnit){
+  const units=S.map.units||[], W=400, H=300, x0=16, y0=16, x1=W-16, y1=H-16, d=48, g=4;
+  const by=w=>units.filter(u=>(u.wall||'back')===w);
+  const L=by('left'), B=by('back'), R=by('right'), F=by('front');
+  const top=B.length?y0+d:y0, bot=F.length?y1-d:y1;
+  const rects=[];
+  const split=(list,a,b,fn)=>{ const n=list.length; if(!n) return; const len=(b-a-(n-1)*g)/n; list.forEach((u,k)=>fn(u,a+k*(len+g),len)); };
+  split(B, x0, x1, (u,p,len)=>rects.push({u,x:p,y:y0,w:len,h:d,v:false}));
+  split(L, top+g, bot-g, (u,p,len)=>rects.push({u,x:x0,y:p,w:d,h:len,v:true}));
+  split(R, top+g, bot-g, (u,p,len)=>rects.push({u,x:x1-d,y:p,w:d,h:len,v:true}));
+  const doorW=86, fEnd = F.length ? x1-doorW-24 : x0;
+  split(F, x0, fEnd, (u,p,len)=>rects.push({u,x:p,y:y1-d,w:len,h:d,v:false}));
+  const doorX = F.length ? x1-doorW-12 : (W-doorW)/2;
+  let out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Closet floor plan">
+    <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="#fbfaf7" stroke="#1c1c1a" stroke-width="3" rx="4"/>
+    <rect x="${doorX}" y="${y1-3}" width="${doorW}" height="6" fill="#fbfaf7"/>
+    <path d="M${doorX} ${y1} A${doorW} ${doorW} 0 0 1 ${doorX+doorW} ${y1-doorW}" fill="none" stroke="#b9b5aa" stroke-dasharray="4 4"/>
+    <line x1="${doorX+doorW}" y1="${y1}" x2="${doorX+doorW}" y2="${y1-doorW}" stroke="#b9b5aa" stroke-width="2"/>
+    <text x="${doorX+doorW/2}" y="${H-2}" text-anchor="middle" font-size="11" fill="#6b6a64" font-weight="600">DOOR</text>`;
+  rects.forEach(({u,x,y,w,h,v})=>{
+    const on=u.id===hiUnit, cx=x+w/2, cy=y+h/2;
+    const nm=esc(u.name.length>18?u.name.slice(0,17)+'…':u.name);
+    out+=`<g data-act="unitjump" data-unit="${esc(u.id)}">
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${on?'#2f5d50':'#ece9e1'}" stroke="${on?'#2f5d50':'#cfccc2'}"/>
+      <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="600" fill="${on?'#fff':'#1c1c1a'}" ${v?`transform="rotate(-90 ${cx} ${cy})"`:''}>${nm}</text>
+    </g>`;
+  });
+  if(!units.length) out+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="#6b6a64">No shelving yet — tap “Edit layout”</text>`;
+  return out+'</svg>';
+}
+function renderMap(){
+  const v=$('#view'), units=S.map.units||[];
+  const hi=S.mapHi, hz=hi?zoneOf(hi.project):null;
+  const projs=projects();
+  const unplaced=projs.filter(p=>!zoneOf(p) && piecesFor(p)>0);
+  let html=`<div class="filters">
+    <select id="mf" style="flex:1"><option value="">Find a project on the map…</option>${projs.map(p=>`<option value="${esc(p)}" ${hi&&hi.project===p?'selected':''}>${esc(p)}${zoneOf(p)?'':' (no spot yet)'}</option>`).join('')}</select>
+    <button class="btn" data-act="editlayout">Edit layout</button></div>`;
+  if(hi){
+    html+= hz
+      ? `<div class="scan-banner" style="margin-top:0;margin-bottom:14px"><span>📍 ${esc(hi.label)} → <b>${esc(spotText(hz))}</b></span><button class="btn" data-act="clearhi">Clear</button></div>`
+      : `<div class="scan-banner out-banner" style="margin-top:0;margin-bottom:14px"><span>${esc(hi.project||'This item')} doesn’t have a spot yet. Tap the shelf where it goes to assign it.</span><button class="btn" data-act="clearhi">Clear</button></div>`;
+  }
+  if(unplaced.length && !hi) html+=`<div class="notice" style="margin-top:0">Not on the map yet: ${unplaced.map(p=>`<span class="chip">${esc(p)}</span>`).join(' ')}<br><span style="font-size:13px">Tap a shelf below to give a project its spot.</span></div>`;
+  html+=`<div class="plan">${planSvg(hz?hz.unit.id:null)}</div>`;
+  const order={back:0,left:1,right:2,front:3};
+  html+=`<div class="units">${[...units].sort((a,b)=>(hz?(b.id===hz.unit.id)-(a.id===hz.unit.id):0)||(order[a.wall]??9)-(order[b.wall]??9)).map(u=>{
+    let rows='';
+    for(let n=1;n<=u.shelves;n++){
+      const on=hz && hz.unit.id===u.id && hz.shelf===n;
+      const ps=shelfProjects(u.id,n);
+      rows+=`<button class="shelf ${on?'hi':''}" data-act="shelf" data-unit="${esc(u.id)}" data-shelf="${n}">
+        <span class="sn">Shelf ${n}${n===1?'<br>top':n===u.shelves&&n>1?'<br>bottom':''}</span>
+        <span class="sp">${ps.length?ps.map(p=>`<span class="chip">${esc(p)} · ${piecesFor(p)}</span>`).join(''):'<em>Empty</em>'}</span>
+        ${on?'<span class="here">HERE</span>':''}</button>`;
+    }
+    return `<div class="unit-card ${hz&&hz.unit.id===u.id?'hi':''}" id="unit-${esc(u.id)}"><div class="unit-h">${esc(u.name)}<span>${esc(WALLS[u.wall]||'')} wall</span></div>${rows}</div>`;
+  }).join('')}</div>`;
+  v.innerHTML=html;
+  $('#mf').addEventListener('change', e=>{ const p=e.target.value; if(!p){ S.mapHi=null; renderMap(); return; } S.mapHi={project:p,label:p}; S.mapScroll=true; renderMap(); });
+  if(S.mapScroll){ S.mapScroll=false; window.scrollTo({top:0,behavior:'smooth'}); }
+}
+async function saveMap(m){
+  await rpc('closet_save_map', {p_pass:S.pass, p_data:m, p_by:S.me});
+  S.map=m;
+}
+function openShelf(uid, n){
+  const u=unitById(uid); if(!u) return;
+  const projs=projects();
+  const want = S.mapHi && S.mapHi.project && !zoneOf(S.mapHi.project) ? S.mapHi.project : null;
+  modal(`<h2>${esc(u.name)} · Shelf ${n}</h2><div class="sub">Check the projects that live on this shelf. Every item in that project will point here.</div>
+    <form id="f"><div style="max-height:50vh;overflow:auto">${projs.length?projs.map(p=>{
+      const z=zoneOf(p), here=z&&z.unit.id===uid&&z.shelf===n;
+      return `<label class="chk"><input type="checkbox" name="p" value="${esc(p)}" ${here||p===want?'checked':''}> ${esc(p)}<small>${here?'here now':z?'now: '+esc(spotText(z)):'no spot yet'}</small></label>`;
+    }).join(''):'<div class="sub">No projects yet.</div>'}</div>
+    <div class="hint">Checking a project that’s somewhere else moves it to this shelf.</div>
+    <div class="err" id="err"></div>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`,
+  (m,close)=>{
+    m.querySelector('#f').addEventListener('submit', async e=>{
+      e.preventDefault();
+      const checked=new Set([...m.querySelectorAll('input[name=p]:checked')].map(x=>x.value));
+      const zones={...(S.map.zones||{})};
+      projs.forEach(p=>{ const z=zones[p]; const here=z&&z.unit===uid&&z.shelf===n;
+        if(checked.has(p)) zones[p]={unit:uid, shelf:n}; else if(here) delete zones[p]; });
+      const btn=e.target.querySelector('.btn.primary'); btn.disabled=true;
+      try{ await saveMap({units:S.map.units, zones}); close(); toast('Shelf saved'); if(S.mapHi && checked.has(S.mapHi.project)) S.mapScroll=true; renderMap(); }
+      catch(ex){ m.querySelector('#err').textContent=ex.message; btn.disabled=false; }
+    });
+  });
+}
+function openLayout(){
+  let rows=(S.map.units||[]).map(u=>({...u}));
+  const rowHtml=(u,k)=>`<div class="lay-row" data-k="${k}">
+      <input data-f="name" maxlength="40" value="${esc(u.name)}" placeholder="e.g. Back wall">
+      <select data-f="wall">${Object.entries(WALLS).map(([w,l])=>`<option value="${w}" ${u.wall===w?'selected':''}>${l}</option>`).join('')}</select>
+      <input data-f="shelves" type="number" min="1" max="12" value="${u.shelves}" title="Shelves">
+      <button type="button" class="btn ghost danger sm" data-rm="${k}">✕</button></div>`;
+  modal(`<h2>Edit closet layout</h2><div class="sub">One row per shelving unit: its name, which wall it’s on, and how many shelves (shelf 1 is the top).</div>
+    <form id="f"><div class="lay-row" style="font-size:12px;color:var(--muted);font-weight:600"><span>Name</span><span>Wall</span><span>Shelves</span><span></span></div>
+    <div id="rows"></div>
+    <button type="button" class="btn sm" id="addU">+ Add shelving unit</button>
+    <div class="hint">Removing a unit or shelves takes its projects off the map until you give them a new spot.</div>
+    <div class="err" id="err"></div>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save layout</button></div></form>`,
+  (m,close)=>{
+    const box=m.querySelector('#rows');
+    const read=()=>{ box.querySelectorAll('.lay-row').forEach(r=>{ const u=rows[+r.dataset.k];
+      u.name=r.querySelector('[data-f=name]').value; u.wall=r.querySelector('[data-f=wall]').value; u.shelves=r.querySelector('[data-f=shelves]').value; }); };
+    const draw=()=>{ box.innerHTML=rows.map(rowHtml).join('') || '<div class="sub">No shelving units.</div>'; };
+    draw();
+    box.addEventListener('click', e=>{ const b=e.target.closest('[data-rm]'); if(!b) return; read(); rows.splice(+b.dataset.rm,1); draw(); });
+    m.querySelector('#addU').addEventListener('click', ()=>{ read(); rows.push({id:'U'+Date.now().toString(36), name:'', wall:'back', shelves:5}); draw(); const ins=box.querySelectorAll('[data-f=name]'); ins[ins.length-1].focus(); });
+    m.querySelector('#f').addEventListener('submit', async e=>{
+      e.preventDefault(); read();
+      const err=m.querySelector('#err');
+      const units=[];
+      for(const u of rows){
+        const name=String(u.name).trim(), sh=parseInt(u.shelves,10);
+        if(!name){ err.textContent='Every shelving unit needs a name.'; return; }
+        if(!(sh>=1&&sh<=12)){ err.textContent=`${name}: shelves must be 1–12.`; return; }
+        units.push({id:u.id, name, wall:WALLS[u.wall]?u.wall:'back', shelves:sh});
+      }
+      if(new Set(units.map(u=>norm(u.name))).size!==units.length){ err.textContent='Give each shelving unit a different name.'; return; }
+      const zones={};
+      Object.entries(S.map.zones||{}).forEach(([p,z])=>{ const u=units.find(x=>x.id===z.unit); if(u && z.shelf<=u.shelves) zones[p]=z; });
+      const btn=e.target.querySelector('.btn.primary'); btn.disabled=true;
+      try{ await saveMap({units, zones}); close(); toast('Layout saved'); renderMap(); }
+      catch(ex){ err.textContent=ex.message; btn.disabled=false; }
+    });
+  });
+}
+
 function onViewClick(e){
   const b=e.target.closest('[data-act]'); if(!b || b.disabled) return;
   const a=b.dataset.act, id=b.dataset.id;
@@ -774,6 +954,16 @@ function onViewClick(e){
   else if(a==='edit') openEdit(id);
   else if(a==='label') openLabel(id);
   else if(a==='hist'){ S.openHist.has(id)?S.openHist.delete(id):S.openHist.add(id); renderItems(); }
+  else if(a==='where'||a==='whereproj'){
+    e.preventDefault();
+    const it = a==='where' ? itemById(id) : null;
+    const p = it ? it.project : b.dataset.proj;
+    showOnMap(p, it ? it.name : p);
+  }
+  else if(a==='clearhi'){ S.mapHi=null; renderMap(); }
+  else if(a==='shelf') openShelf(b.dataset.unit, Number(b.dataset.shelf));
+  else if(a==='unitjump'){ const el=document.getElementById('unit-'+b.dataset.unit); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); }
+  else if(a==='editlayout') openLayout();
   else if(a==='showunknown'){ S.project='__unknown__'; S.q=''; renderItems(); }
   else if(a==='clearunknown'){ S.project=''; renderItems(); }
   else if(a==='clearfocus'){ S.focus=null; clearHash(); renderItems(); }
