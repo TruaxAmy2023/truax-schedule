@@ -10909,6 +10909,24 @@
   [data-client-view="true"] .trade-panel[data-trade="inbox"],
   [data-client-view="true"] .attn-bell,
   [data-client-view="true"] .client-view-link{display:none !important;}
+  .signin-link{cursor:pointer; font:inherit;}
+  .signin-link--cta{background:var(--accent) !important; border-color:var(--accent) !important; color:#fff !important; font-weight:600;}
+  .readonly-banner, .save-failed-banner{
+    position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:900;
+    background:var(--surface, #fff); color:var(--ink); border:1px solid var(--line); border-radius:100px;
+    padding:8px 16px; font-size:13px; box-shadow:0 4px 18px rgba(0,0,0,.15);
+  }
+  .save-failed-banner{border-color:var(--pending); color:var(--pending);}
+  .readonly-banner button, .save-failed-banner button{background:none; border:none; color:var(--accent-ink); font:inherit; font-weight:600; text-decoration:underline; cursor:pointer; padding:0;}
+  [data-client-view="true"] .readonly-banner{display:none !important;}
+  .signin-overlay{position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:1000;}
+  .signin-overlay[hidden]{display:none;}
+  .signin-card{background:var(--surface, #fff); color:var(--ink); border-radius:14px; padding:22px; width:min(340px, 90vw); display:flex; flex-direction:column; gap:10px; border:1px solid var(--line);}
+  .signin-card h3{margin:0; font-size:17px;}
+  .signin-card p{margin:0; font-size:13px; color:var(--ink-faint);}
+  .signin-card input{padding:9px 11px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-size:14px;}
+  .signin-err{color:var(--pending); font-size:13px;}
+  .signin-actions{display:flex; gap:10px;}
   .client-view-link{
     font-family:'Inter',sans-serif; font-size:12.5px; font-weight:600;
     color:var(--ink-faint); background:none; border:1px solid var(--line);
@@ -10991,6 +11009,40 @@
 
   var sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
+  // ---- Team passcode -------------------------------------------------
+  // Anyone can READ the schedule (that's what the client view uses), but
+  // every save goes through database functions that check the team
+  // passcode -- the same passcode as the storage closet page, and it's
+  // remembered in the same place, so signing in on one signs in on both.
+  var PASS_KEY = 'closet.pass';
+  function getPass(){ try { return window.localStorage.getItem(PASS_KEY) || ''; } catch(e){ return ''; } }
+  function setPass(v){ try { if (v) window.localStorage.setItem(PASS_KEY, v); else window.localStorage.removeItem(PASS_KEY); } catch(e){} }
+  var signedIn = false;
+  function writeRpc(fn, args){
+    if (!sb) return Promise.reject({code: 'not_granted'});
+    if (!signedIn) return Promise.reject({code: 'not_signed_in'});
+    args.p_pass = getPass();
+    return sb.rpc(fn, args).then(function(res){
+      if (res.error){
+        if (/bad_passcode/.test(res.error.message || '')) showSignedOutNotice();
+        return Promise.reject(res.error);
+      }
+      return null;
+    });
+  }
+  function showSignedOutNotice(){
+    if (document.getElementById('save-failed-banner')) return;
+    var d = document.createElement('div');
+    d.id = 'save-failed-banner';
+    d.className = 'save-failed-banner';
+    d.innerHTML = 'Your last change wasn\u2019t saved \u2014 the team passcode has changed. <button type="button">Sign in again</button>';
+    d.querySelector('button').addEventListener('click', function(){ setPass(''); window.location.reload(); });
+    document.body.appendChild(d);
+  }
+  var authReady = (sb && !IS_CLIENT_VIEW && getPass())
+    ? sb.rpc('schedule_check', {p_pass: getPass()}).then(function(res){ signedIn = !res.error && res.data === true; }, function(){ signedIn = false; })
+    : Promise.resolve();
+
   function makeDocRef(collectionName, id){
     return {
       id: id,
@@ -11004,19 +11056,13 @@
           });
       },
       set: function(value){
-        if (!sb) return Promise.reject({code: 'not_granted'});
-        return sb.from('docs').upsert({collection: collectionName, doc_id: id, data: value || {}, updated_at: new Date().toISOString()}, {onConflict: 'collection,doc_id'})
-          .then(function(res){ if (res.error) return Promise.reject(res.error); return null; });
+        return writeRpc('docs_set', {p_collection: collectionName, p_doc_id: id, p_data: value || {}});
       },
       update: function(patch){
-        if (!sb) return Promise.reject({code: 'not_granted'});
-        return sb.rpc('docs_merge', {p_collection: collectionName, p_doc_id: id, p_patch: patch || {}})
-          .then(function(res){ if (res.error) return Promise.reject(res.error); return null; });
+        return writeRpc('docs_merge', {p_collection: collectionName, p_doc_id: id, p_patch: patch || {}});
       },
       delete: function(){
-        if (!sb) return Promise.reject({code: 'not_granted'});
-        return sb.from('docs').delete().eq('collection', collectionName).eq('doc_id', id)
-          .then(function(res){ if (res.error) return Promise.reject(res.error); return null; });
+        return writeRpc('docs_remove', {p_collection: collectionName, p_doc_id: id});
       }
     };
   }
@@ -11145,9 +11191,9 @@
   // had a hook for, now driven by ?view=client instead of a claude.ai
   // viewer role.
   var userCapability = {
-    can: function(name){ return (name === 'data.write' && IS_CLIENT_VIEW) ? false : true; },
-    isOwner: function(){ return !IS_CLIENT_VIEW; },
-    canEdit: function(){ return !IS_CLIENT_VIEW; }
+    can: function(name){ return name === 'data.write' ? (signedIn && !IS_CLIENT_VIEW) : true; },
+    isOwner: function(){ return signedIn && !IS_CLIENT_VIEW; },
+    canEdit: function(){ return signedIn && !IS_CLIENT_VIEW; }
   };
 
   window.claude = {
@@ -11155,7 +11201,7 @@
       if (name === 'db') return Promise.resolve(dbCapability);
       if (name === 'assets') return Promise.resolve(assetsCapability);
       if (name === 'sample') return Promise.resolve(sampleCapability);
-      if (name === 'user') return Promise.resolve(userCapability);
+      if (name === 'user') return authReady.then(function(){ return userCapability; });
       return Promise.resolve(null);
     }
   };
@@ -11173,7 +11219,65 @@
     a.rel = 'noopener';
     a.href = window.location.pathname + '?view=client';
     bar.appendChild(a);
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'client-view-link signin-link';
+    bar.appendChild(btn);
+    authReady.then(function(){
+      if (signedIn){
+        btn.textContent = 'Signed in \u00b7 Sign out';
+        btn.addEventListener('click', function(){
+          if (!window.confirm('Sign out? You\u2019ll be able to look but not make changes until you sign in again.')) return;
+          setPass(''); window.location.reload();
+        });
+      } else {
+        btn.textContent = 'Sign in to edit';
+        btn.classList.add('signin-link--cta');
+        btn.addEventListener('click', openSignIn);
+        var hint = document.createElement('div');
+        hint.className = 'readonly-banner';
+        hint.innerHTML = 'View only \u2014 <button type="button">sign in with the team passcode</button> to make changes.';
+        hint.querySelector('button').addEventListener('click', openSignIn);
+        document.body.appendChild(hint);
+      }
+    });
   });
+
+  function openSignIn(){
+    var ov = document.getElementById('signin-overlay');
+    if (!ov){
+      ov = document.createElement('div');
+      ov.id = 'signin-overlay';
+      ov.className = 'signin-overlay';
+      ov.innerHTML = '<form class="signin-card" autocomplete="on">' +
+        '<h3>Sign in to edit</h3>' +
+        '<p>Use the team passcode (the same one as the storage closet).</p>' +
+        '<input type="password" name="pass" autocomplete="current-password" placeholder="Passcode" required>' +
+        '<div class="signin-err" hidden></div>' +
+        '<div class="signin-actions"><button type="submit" class="item-edit-save">Sign in</button>' +
+        '<button type="button" class="item-edit-cancel" data-close>Cancel</button></div>' +
+      '</form>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', function(e){ if (e.target === ov || e.target.hasAttribute('data-close')) ov.hidden = true; });
+      ov.querySelector('form').addEventListener('submit', function(e){
+        e.preventDefault();
+        var input = ov.querySelector('input');
+        var err = ov.querySelector('.signin-err');
+        var go = ov.querySelector('[type=submit]');
+        var pass = input.value;
+        go.disabled = true; err.hidden = true;
+        sb.rpc('schedule_check', {p_pass: pass}).then(function(res){
+          go.disabled = false;
+          if (!res.error && res.data === true){ setPass(pass); window.location.reload(); }
+          else { err.textContent = res.error ? 'Couldn\u2019t reach the database \u2014 try again.' : 'Wrong passcode.'; err.hidden = false; }
+        }, function(){ go.disabled = false; err.textContent = 'Couldn\u2019t reach the database \u2014 try again.'; err.hidden = false; });
+      });
+    }
+    ov.hidden = false;
+    ov.querySelector('input').value = '';
+    ov.querySelector('input').focus();
+  }
 })();
 </script>
 <script>
