@@ -187,6 +187,8 @@
   .baked-edited-tag{font-size:10px; letter-spacing:0.06em; text-transform:uppercase; font-weight:600; color:var(--accent-ink); background:var(--accent-soft); border-radius:100px; padding:3px 8px;}
   .item-card.item-card--editing .baked-edit-bar{display:none;}
   .baked-revert{margin-left:auto;}
+  .baked-edit-bar .inbox-remove{font-size:12px;}
+  .undo-toast{z-index:950;}
   [data-client-view="true"] .baked-edit-bar{display:none !important;}
 
   .suggested-trade{
@@ -13781,6 +13783,40 @@
   // deletes the override, and the card goes back to its original text.
 
   var bakedEditsByRow = {};
+  var removedBakedCards = {}; // row -> {card, marker} for items taken off the schedule
+
+  function findBakedCard(row){
+    return document.getElementById('row-' + row) || (removedBakedCards[row] && removedBakedCards[row].card) || null;
+  }
+
+  function takeCardOff(row, card){
+    if (removedBakedCards[row] || !card.parentNode) return;
+    var section = card.closest('.room-section');
+    var panel = card.closest('.trade-panel');
+    var marker = document.createComment('removed row-' + row);
+    card.parentNode.insertBefore(marker, card);
+    card.parentNode.removeChild(card);
+    removedBakedCards[row] = {card: card, marker: marker};
+    refreshContextFor(section, panel);
+  }
+
+  function putCardBack(row){
+    var entry = removedBakedCards[row];
+    if (!entry) return;
+    if (entry.marker.parentNode){
+      entry.marker.parentNode.insertBefore(entry.card, entry.marker);
+      entry.marker.parentNode.removeChild(entry.marker);
+    }
+    delete removedBakedCards[row];
+  }
+
+  function refreshContextFor(section, panel){
+    if (section && section.id) updateRoomHeaderUI(section.id);
+    var slug = panel ? (panel.getAttribute('data-trade') || (panel.id || '').replace(/^trade-/, '')) : '';
+    if (slug) recomputeTradeUI(slug);
+    scheduleReindex();
+    scheduleFollowUpRender();
+  }
 
   function normLabel(s){
     return String(s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
@@ -13892,6 +13928,7 @@
     return '<div class="baked-edit-bar">' +
       '<span class="baked-edited-tag" hidden>Edited</span>' +
       '<button type="button" class="inbox-edit baked-edit-btn" data-baked-edit="' + row + '">Edit</button>' +
+      '<button type="button" class="inbox-remove baked-edit-btn" data-baked-remove="' + row + '">Remove</button>' +
     '</div>';
   }
 
@@ -13916,9 +13953,11 @@
   }
 
   function applyBakedEdit(row){
-    var card = document.getElementById('row-' + row);
+    var card = findBakedCard(row);
     if (!card || !card.__bakedOriginal) return;
     var edit = bakedEditsByRow[row];
+    if (edit && edit.removed){ takeCardOff(row, card); return; }
+    putCardBack(row);
     var tag = card.querySelector('.baked-edited-tag');
     if (edit){
       var merged = JSON.parse(JSON.stringify(card.__bakedOriginal));
@@ -14026,6 +14065,47 @@
     if (db) db.collection('itemEdits').doc('row' + row).delete().catch(function(){});
   }
 
+  function removeBakedItem(row){
+    var card = findBakedCard(row);
+    if (!card) return;
+    var nameEl = card.querySelector('.card-desc');
+    var name = nameEl ? normLabel(nameEl.textContent) : 'this item';
+    if (!window.confirm('Remove "' + name + '" from the schedule?\n\nYou can undo this right after.')) return;
+    var edit = JSON.parse(JSON.stringify(bakedEditsByRow[row] || {}));
+    edit.removed = true;
+    edit.projectId = currentProjectId;
+    edit.updatedAt = new Date().toISOString();
+    bakedEditsByRow[row] = edit;
+    applyBakedEdit(row);
+    db.collection('itemEdits').doc('row' + row).set(edit).catch(function(){
+      alert("Couldn't remove that item. Check your connection and try again.");
+    });
+    showUndoToast('Removed "' + name + '"', function(){
+      var back = JSON.parse(JSON.stringify(bakedEditsByRow[row] || {}));
+      delete back.removed;
+      back.updatedAt = new Date().toISOString();
+      var hasOtherEdits = ['brand','dealer','desc','specs','amount','qty','note'].some(function(k){ return back.hasOwnProperty(k); });
+      if (hasOtherEdits){ bakedEditsByRow[row] = back; db.collection('itemEdits').doc('row' + row).set(back).catch(function(){}); }
+      else { delete bakedEditsByRow[row]; db.collection('itemEdits').doc('row' + row).delete().catch(function(){}); }
+      applyBakedEdit(row);
+    });
+  }
+
+  function showUndoToast(msg, onUndo){
+    var old = document.getElementById('undo-toast');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var t = document.createElement('div');
+    t.id = 'undo-toast';
+    t.className = 'readonly-banner undo-toast';
+    t.appendChild(document.createTextNode(msg + ' \u2014 '));
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Undo';
+    b.addEventListener('click', function(){ if (t.parentNode) t.parentNode.removeChild(t); onUndo(); });
+    t.appendChild(b);
+    document.body.appendChild(t);
+    setTimeout(function(){ if (t.parentNode) t.parentNode.removeChild(t); }, 15000);
+  }
+
   function wireBakedItemEditOnce(){
     document.addEventListener('click', function(e){
       if (!e.target.closest) return;
@@ -14038,6 +14118,9 @@
       } else if ((b = e.target.closest('[data-baked-save]'))){
         if (!canWrite || !db) return;
         saveBakedEdit(b.getAttribute('data-baked-save'));
+      } else if ((b = e.target.closest('[data-baked-remove]'))){
+        if (!canWrite || !db) return;
+        removeBakedItem(b.getAttribute('data-baked-remove'));
       } else if ((b = e.target.closest('[data-baked-revert]'))){
         if (!canWrite || !db) return;
         revertBakedEdit(b.getAttribute('data-baked-revert'));
@@ -15589,6 +15672,7 @@
     inboxItemsCache = {};
     roomItemsCache = {};
     bakedEditsByRow = {};
+    removedBakedCards = {};
     pendingRoomItems = {};
     pendingRoomMoves = {};
     roomRenameOverrides = {};
