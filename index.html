@@ -10901,7 +10901,6 @@
   [data-client-view="true"] .client-view-banner{display:block;}
   [data-client-view="true"] .price-block,
   [data-client-view="true"] .card-eyebrow .dealer,
-  [data-client-view="true"] .notes-input,
   [data-client-view="true"] .status-label,
   [data-client-view="true"] .tracking-row,
   [data-client-view="true"] .ask-btn,
@@ -10919,6 +10918,14 @@
   .save-failed-banner{border-color:var(--pending); color:var(--pending);}
   .readonly-banner button, .save-failed-banner button{background:none; border:none; color:var(--accent-ink); font:inherit; font-weight:600; text-decoration:underline; cursor:pointer; padding:0;}
   [data-client-view="true"] .readonly-banner{display:none !important;}
+  /* Client view: show the status update note as plain read-only text,
+     and hide the box entirely when there's no note yet. */
+  [data-client-view="true"] .notes-input{
+    opacity:1 !important; cursor:default !important; resize:none;
+    background:var(--surface-2); border:1px solid var(--line); color:var(--ink);
+    field-sizing:content; min-height:0;
+  }
+  [data-client-view="true"] .notes-input:placeholder-shown{display:none !important;}
   .signin-overlay{position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:1000;}
   .signin-overlay[hidden]{display:none;}
   .signin-card{background:var(--surface, #fff); color:var(--ink); border-radius:14px; padding:22px; width:min(340px, 90vw); display:flex; flex-direction:column; gap:10px; border:1px solid var(--line);}
