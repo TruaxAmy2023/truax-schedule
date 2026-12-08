@@ -182,6 +182,11 @@
   .item-edit-save:hover{background:var(--accent-ink); border-color:var(--accent-ink);}
   .item-edit-cancel{background:none; color:var(--ink-faint);}
   .item-edit-cancel:hover{color:var(--ink);}
+  .baked-edit-bar{display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:-4px 0 6px;}
+  .baked-edited-tag{font-size:10px; letter-spacing:0.06em; text-transform:uppercase; font-weight:600; color:var(--accent-ink); background:var(--accent-soft); border-radius:100px; padding:3px 8px;}
+  .item-card.item-card--editing .baked-edit-bar{display:none;}
+  .baked-revert{margin-left:auto;}
+  [data-client-view="true"] .baked-edit-bar{display:none !important;}
 
   .suggested-trade{
     font-size:12px; color:var(--ink-soft); background:var(--surface-2); border-radius:8px; padding:8px 10px;
@@ -11774,6 +11779,7 @@
       for (var n=0;n<roomDrops.length;n++) roomDrops[n].hidden = !canWrite;
       var addRoomBtns = document.querySelectorAll('.add-room-btn');
       for (var p=0;p<addRoomBtns.length;p++) addRoomBtns[p].hidden = !canWrite;
+      setBakedEditState();
     }
   }
 
@@ -13656,6 +13662,300 @@
     });
   }
 
+  // ---------- Editing the original (baked-in) schedule items ----------
+  // The schedule's original cards are static HTML, so an edit to one is
+  // saved as an override in the itemEdits collection (doc id "row<N>") and
+  // laid back over the card every time the project mounts. Reverting just
+  // deletes the override, and the card goes back to its original text.
+
+  var bakedEditsByRow = {};
+
+  function normLabel(s){
+    return String(s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function cleanDash(s){
+    s = normLabel(s);
+    return (s === '—' || s === '-') ? '' : s;
+  }
+
+  function bakedCards(root){
+    return (root || document).querySelectorAll('#project-root article.item-card[id^="row-"]');
+  }
+
+  function bakedSpecs(card){
+    var out = [];
+    var specs = card.querySelectorAll('.spec-grid > .spec');
+    for (var i=0;i<specs.length;i++){
+      var k = specs[i].querySelector('.spec-k');
+      var v = specs[i].querySelector('.spec-v');
+      if (!k || !v) continue;
+      out.push({label: normLabel(k.textContent), el: specs[i], valueEl: v});
+    }
+    return out;
+  }
+
+  // Reads what a baked card currently shows (originals, or originals with
+  // an override already laid over them).
+  function readBakedCard(card){
+    var brandEl = card.querySelector('.card-eyebrow .brand');
+    var dealerEl = card.querySelector('.card-eyebrow .dealer');
+    var descEl = card.querySelector('.card-desc');
+    var amtEl = card.querySelector('.price-block .price-amt');
+    var qtyEl = card.querySelector('.price-block .price-qty');
+    var noteEl = card.querySelector('.price-block .price-note');
+    var specs = {};
+    bakedSpecs(card).forEach(function(s){ specs[s.label] = cleanDash(s.valueEl.textContent); });
+    var qtyMatch = qtyEl ? /(\d+)/.exec(qtyEl.textContent) : null;
+    return {
+      brand: brandEl ? normLabel(brandEl.textContent) : '',
+      dealer: dealerEl ? normLabel(dealerEl.textContent).replace(/^via\s+/i, '') : '',
+      desc: descEl ? normLabel(descEl.textContent) : '',
+      specs: specs,
+      amount: amtEl ? parseMoneyText(amtEl.textContent) : null,
+      qty: qtyMatch ? parseInt(qtyMatch[1], 10) : 1,
+      note: noteEl ? normLabel(noteEl.textContent) : ''
+    };
+  }
+
+  function writeBakedCard(card, v){
+    var eyebrow = card.querySelector('.card-eyebrow');
+    if (eyebrow){
+      var brandEl = eyebrow.querySelector('.brand');
+      if (brandEl) brandEl.textContent = v.brand || '—';
+      var dealerEl = eyebrow.querySelector('.dealer');
+      if (v.dealer){
+        if (!dealerEl){
+          dealerEl = document.createElement('span');
+          dealerEl.className = 'dealer';
+          eyebrow.appendChild(dealerEl);
+        }
+        dealerEl.textContent = 'via ' + v.dealer;
+      } else if (dealerEl && dealerEl.parentNode){
+        dealerEl.parentNode.removeChild(dealerEl);
+      }
+    }
+    var descEl = card.querySelector('.card-desc');
+    if (descEl) descEl.textContent = v.desc || '';
+
+    var specVals = v.specs || {};
+    bakedSpecs(card).forEach(function(s){
+      if (!specVals.hasOwnProperty(s.label)) return;
+      var val = specVals[s.label] || '';
+      var swatch = s.valueEl.querySelector('.swatch');
+      s.valueEl.textContent = val || '—';
+      if (swatch){
+        swatch.setAttribute('data-finish', val);
+        s.valueEl.insertBefore(swatch, s.valueEl.firstChild);
+      }
+    });
+
+    var block = card.querySelector('.price-block');
+    if (block){
+      var priced = (v.amount !== null && v.amount !== undefined && v.amount !== '');
+      if (priced){
+        block.className = 'price-block';
+        block.innerHTML = '<span class="price-amt">' + fmtMoney(v.amount) + '</span>' +
+          '<span class="price-qty">qty ' + (v.qty || 1) + '</span>';
+      } else {
+        block.className = 'price-block price-block--pending';
+        block.innerHTML = '<span class="price-flag">Pending</span>' +
+          '<span class="price-note">' + escapeHtml(v.note || 'Pricing not yet provided') + '</span>';
+      }
+      card.classList.toggle('item-card--pending', !priced);
+    }
+  }
+
+  function refreshBakedCardContext(card){
+    var section = card.closest ? card.closest('.room-section') : null;
+    if (section && section.id) updateRoomHeaderUI(section.id);
+    var panel = card.closest ? card.closest('.trade-panel') : null;
+    var slug = panel ? (panel.getAttribute('data-trade') || (panel.id || '').replace(/^trade-/, '')) : '';
+    if (slug) recomputeTradeUI(slug);
+    scheduleReindex();
+    scheduleFollowUpRender();
+  }
+
+  function bakedEditBarHtml(row){
+    return '<div class="baked-edit-bar">' +
+      '<span class="baked-edited-tag" hidden>Edited</span>' +
+      '<button type="button" class="inbox-edit baked-edit-btn" data-baked-edit="' + row + '">Edit</button>' +
+    '</div>';
+  }
+
+  function injectBakedEditControls(){
+    var cards = bakedCards();
+    for (var i=0;i<cards.length;i++){
+      var card = cards[i];
+      var row = card.id.replace(/^row-/, '');
+      var body = card.querySelector('.card-body');
+      if (!body || body.querySelector('.baked-edit-bar')) continue;
+      card.__bakedOriginal = readBakedCard(card);
+      var wrap = document.createElement('div');
+      wrap.innerHTML = bakedEditBarHtml(row);
+      body.insertBefore(wrap.firstChild, body.firstChild);
+    }
+    setBakedEditState();
+  }
+
+  function setBakedEditState(){
+    var bars = document.querySelectorAll('#project-root .baked-edit-btn');
+    for (var i=0;i<bars.length;i++) bars[i].hidden = !canWrite;
+  }
+
+  function applyBakedEdit(row){
+    var card = document.getElementById('row-' + row);
+    if (!card || !card.__bakedOriginal) return;
+    var edit = bakedEditsByRow[row];
+    var tag = card.querySelector('.baked-edited-tag');
+    if (edit){
+      var merged = JSON.parse(JSON.stringify(card.__bakedOriginal));
+      ['brand','dealer','desc','amount','qty','note'].forEach(function(k){
+        if (edit.hasOwnProperty(k)) merged[k] = edit[k];
+      });
+      var es = edit.specs || {};
+      for (var lbl in es){ if (es.hasOwnProperty(lbl)) merged.specs[lbl] = es[lbl]; }
+      writeBakedCard(card, merged);
+      if (tag) tag.hidden = false;
+    } else {
+      writeBakedCard(card, card.__bakedOriginal);
+      if (tag) tag.hidden = true;
+    }
+    refreshBakedCardContext(card);
+  }
+
+  function bakedFieldId(row, key){ return 'bedit-' + row + '-' + key; }
+
+  function openBakedEdit(row){
+    var card = document.getElementById('row-' + row);
+    if (!card) return;
+    var body = card.querySelector('.card-body');
+    if (!body) return;
+    var existing = document.getElementById('beditform-' + row);
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    var cur = readBakedCard(card);
+    var specs = bakedSpecs(card);
+    var input = function(key, label, value, type, extra){
+      return '<div class="edit-row"><label for="' + bakedFieldId(row, key) + '">' + escapeHtml(label) + '</label>' +
+        '<input type="' + (type || 'text') + '" id="' + bakedFieldId(row, key) + '" value="' + escapeHtml(value === null || value === undefined ? '' : String(value)) + '"' + (extra || '') + '></div>';
+    };
+    var html = '<div class="item-edit-form baked-edit-form" id="beditform-' + row + '">' +
+      input('brand', 'Brand', cur.brand) +
+      input('dealer', 'Dealer / vendor', cur.dealer) +
+      '<div class="edit-row"><label for="' + bakedFieldId(row, 'desc') + '">Description</label>' +
+        '<textarea id="' + bakedFieldId(row, 'desc') + '" rows="3">' + escapeHtml(cur.desc) + '</textarea></div>' +
+      '<div class="edit-grid">';
+    specs.forEach(function(s, i){
+      html += input('spec' + i, s.label, cur.specs[s.label] || '');
+    });
+    html += input('qty', 'Qty', cur.qty || 1, 'number', ' min="1" step="1"') +
+      input('amount', 'Price (blank = pending)', (cur.amount === null ? '' : cur.amount), 'text', ' placeholder="0.00"') +
+      '</div>' +
+      input('note', 'Pending note (shown when there’s no price)', cur.note) +
+      '<div class="item-edit-actions">' +
+        '<button type="button" class="item-edit-save" data-baked-save="' + row + '">Save changes</button>' +
+        '<button type="button" class="item-edit-cancel" data-baked-cancel="' + row + '">Cancel</button>' +
+        (bakedEditsByRow[row] ? '<button type="button" class="item-edit-cancel baked-revert" data-baked-revert="' + row + '">Revert to original</button>' : '') +
+      '</div>' +
+    '</div>';
+    var wrap = document.createElement('div');
+    wrap.innerHTML = html;
+    var form = wrap.firstChild;
+    var anchorEl = body.querySelector('.price-block');
+    if (anchorEl && anchorEl.nextSibling) body.insertBefore(form, anchorEl.nextSibling);
+    else body.appendChild(form);
+    card.classList.add('item-card--editing');
+    var first = document.getElementById(bakedFieldId(row, 'brand'));
+    if (first) first.focus();
+  }
+
+  function closeBakedEdit(row){
+    var card = document.getElementById('row-' + row);
+    var form = document.getElementById('beditform-' + row);
+    if (form && form.parentNode) form.parentNode.removeChild(form);
+    if (card) card.classList.remove('item-card--editing');
+  }
+
+  function saveBakedEdit(row){
+    var card = document.getElementById('row-' + row);
+    if (!card || !card.__bakedOriginal) return;
+    var get = function(key){
+      var el = document.getElementById(bakedFieldId(row, key));
+      return el ? String(el.value).trim() : '';
+    };
+    var specs = {};
+    bakedSpecs(card).forEach(function(s, i){ specs[s.label] = get('spec' + i); });
+    var qtyNum = parseInt(get('qty'), 10);
+    var amountText = get('amount');
+    var edit = {
+      brand: get('brand'),
+      dealer: get('dealer'),
+      desc: get('desc'),
+      specs: specs,
+      qty: (isFinite(qtyNum) && qtyNum > 0) ? qtyNum : 1,
+      amount: amountText === '' ? null : parseMoneyText(amountText),
+      note: get('note'),
+      projectId: currentProjectId,
+      updatedAt: new Date().toISOString()
+    };
+    bakedEditsByRow[row] = edit;
+    closeBakedEdit(row);
+    applyBakedEdit(row);
+    if (db) db.collection('itemEdits').doc('row' + row).set(edit).catch(function(){
+      alert("Couldn't save that change. Check your connection and try again.");
+    });
+  }
+
+  function revertBakedEdit(row){
+    if (!window.confirm('Put this item back to how it was on the original schedule?')) return;
+    delete bakedEditsByRow[row];
+    closeBakedEdit(row);
+    applyBakedEdit(row);
+    if (db) db.collection('itemEdits').doc('row' + row).delete().catch(function(){});
+  }
+
+  function wireBakedItemEditOnce(){
+    document.addEventListener('click', function(e){
+      if (!e.target.closest) return;
+      var b;
+      if ((b = e.target.closest('[data-baked-edit]'))){
+        if (!canWrite) return;
+        openBakedEdit(b.getAttribute('data-baked-edit'));
+      } else if ((b = e.target.closest('[data-baked-cancel]'))){
+        closeBakedEdit(b.getAttribute('data-baked-cancel'));
+      } else if ((b = e.target.closest('[data-baked-save]'))){
+        if (!canWrite || !db) return;
+        saveBakedEdit(b.getAttribute('data-baked-save'));
+      } else if ((b = e.target.closest('[data-baked-revert]'))){
+        if (!canWrite || !db) return;
+        revertBakedEdit(b.getAttribute('data-baked-revert'));
+      }
+    });
+  }
+
+  function wireItemEditsSnapshot(){
+    if (!db) return;
+    activeListeners.push(db.collection('itemEdits').onSnapshot(function(snap){
+      var seen = {};
+      snap.docs.forEach(function(doc){
+        var data = doc.data() || {};
+        var docProjectId = data.projectId || 'martin-residence';
+        if (docProjectId !== currentProjectId) return;
+        var row = doc.id.replace(/^row/, '');
+        seen[row] = true;
+        if (document.getElementById('beditform-' + row)) { bakedEditsByRow[row] = data; return; }
+        bakedEditsByRow[row] = data;
+        applyBakedEdit(row);
+      });
+      Object.keys(bakedEditsByRow).forEach(function(row){
+        if (!seen[row]){
+          delete bakedEditsByRow[row];
+          applyBakedEdit(row);
+        }
+      });
+    }, function(){ /* ignore live-sync errors, page still works read-only */ }));
+  }
+
   function setRoomDropStatus(el, msg, isError){
     if (!el) return;
     if (!msg){ el.hidden = true; el.textContent = ''; el.classList.remove('room-drop-status--error'); return; }
@@ -15028,6 +15328,7 @@
     injectRenameButtons();
     wirePrintToolbarButton();
     wireAskToolbarButton();
+    injectBakedEditControls();
   }
 
   // Everything that only ever needs wiring ONCE, no matter how many times a
@@ -15042,6 +15343,7 @@
     wireRenameRoomButtons();
     wireRoomItemRemove();
     wireRoomItemEdit();
+    wireBakedItemEditOnce();
     wirePrintGoButtonOnce();
     wireAskModalOnce();
     wireMergeRoomModalOnce();
@@ -15149,6 +15451,7 @@
     wireMinutesSnapshot();
     wireManualRoomsSnapshot();
     wireRoomItemsSnapshot();
+    wireItemEditsSnapshot();
     wireDropboxFlagsSnapshot();
     wireFollowUpSnapshot();
   }
@@ -15173,6 +15476,7 @@
     currentPhaseFilter = {};
     inboxItemsCache = {};
     roomItemsCache = {};
+    bakedEditsByRow = {};
     pendingRoomItems = {};
     pendingRoomMoves = {};
     roomRenameOverrides = {};
