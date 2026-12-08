@@ -149,10 +149,11 @@
   }
   .inbox-remove:hover{color:var(--pending); border-color:var(--pending);}
   .inbox-edit{
-    font-family:'Inter',sans-serif; font-size:11px; font-weight:600; color:var(--ink-faint);
-    background:none; border:1px solid var(--line); border-radius:100px; padding:4px 10px; cursor:pointer;
+    font-family:'Inter',sans-serif; font-size:12px; font-weight:700; color:#fff;
+    background:var(--accent); border:1px solid var(--accent); border-radius:100px; padding:5px 14px; cursor:pointer;
   }
-  .inbox-edit:hover{color:var(--accent-ink); border-color:var(--accent);}
+  .inbox-edit::before{content:"\270E\00a0";}
+  .inbox-edit:hover{background:var(--accent-ink); border-color:var(--accent-ink);}
 
   /* ---------- Inline item-edit form ---------- */
   .item-card.item-card--editing .card-eyebrow,
