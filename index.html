@@ -928,6 +928,22 @@
   .search-result-room{font-size:13px; font-weight:600; color:var(--ink); margin:1px 0 2px;}
   .search-result-snippet{font-size:12px; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .search-result-snippet mark{background:var(--accent-soft); color:var(--accent-ink); border-radius:3px; padding:0 2px;}
+  .search-result-row.active{background:var(--surface-2); box-shadow:inset 3px 0 0 var(--accent);}
+  .search-result-title{display:flex; align-items:center; gap:8px; font-size:13.5px; font-weight:600; color:var(--ink); margin-bottom:1px; min-width:0;}
+  .search-result-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;}
+  .search-result-title mark{background:var(--accent-soft); color:var(--accent-ink); border-radius:3px; padding:0 2px;}
+  .search-kind-tag{flex:none; font-family:'IBM Plex Mono',monospace; font-size:9.5px; font-weight:600; padding:1px 5px; border-radius:4px; background:var(--surface-2); color:var(--accent-ink);}
+  .search-status-chip{flex:none; font-size:10.5px; font-weight:500; padding:1px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent-ink);}
+  [data-client-view="true"] .search-status-chip{display:none !important;}
+  .search-group-count{font-weight:500; letter-spacing:0; text-transform:none; color:var(--ink-faint); margin-left:6px;}
+  .search-controls{display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 6px 8px; border-bottom:1px solid var(--line); margin-bottom:4px;}
+  .search-controls-sep{width:1px; height:16px; background:var(--line); margin:0 4px;}
+  .search-chip{font-family:'Inter',sans-serif; font-size:11.5px; border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:999px; padding:3px 10px; cursor:pointer;}
+  .search-chip.active{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .search-hint{font-size:11px; color:var(--ink-faint); padding:8px 10px 2px; border-top:1px solid var(--line); margin-top:4px;}
+  @media (hover:none){ .search-hint{display:none;} }
+  .item-card.search-flash{animation:searchFlash 2.4s ease-out;}
+  @keyframes searchFlash{0%,35%{box-shadow:0 0 0 3px var(--accent), var(--shadow);} 100%{box-shadow:var(--shadow);}}
 
   /* ---------- Dropbox change alerts (specs/schedules watch) ---------- */
   .attn-bell{position:relative; flex:none;}
@@ -16169,24 +16185,27 @@
   // change won't show that change in results from another project until
   // someone opens it again and the debounced reindex fires.
 
-  function reindexCurrentProject(){
-    if (!db || !canWrite) return;
+  // Builds the search entries for whatever project is mounted right now.
+  // clientSafe drops what the client view hides (dealer, status, tracking,
+  // pricing) so a client searching never sees it.
+  function buildSearchEntries(clientSafe){
     var root = document.getElementById('project-root');
-    if (!root) return;
+    if (!root) return [];
     var index = [];
+    function clean(s){ return String(s || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''); }
     var panels = root.querySelectorAll('.trade-panel[data-trade]');
     for (var i=0;i<panels.length;i++){
       var panel = panels[i];
       var tradeSlug = panel.getAttribute('data-trade');
-      if (tradeSlug === 'inbox' || tradeSlug === 'plans') continue;
+      if (tradeSlug === 'inbox' || tradeSlug === 'plans' || tradeSlug === 'minutes' || tradeSlug === 'followup') continue;
       var tradeLabelEl = panel.querySelector('.masthead-h1');
-      var tradeLabel = tradeLabelEl ? tradeLabelEl.textContent : tradeSlug;
+      var tradeLabel = tradeLabelEl ? clean(tradeLabelEl.textContent) : tradeSlug;
       var rooms = panel.querySelectorAll('.room-section');
       for (var r=0;r<rooms.length;r++){
         var room = rooms[r];
         var roomAnchor = room.id;
         var roomNameEl = room.querySelector('.room-header h2');
-        var roomName = roomNameEl ? roomNameEl.textContent : '';
+        var roomName = roomNameEl ? clean(roomNameEl.textContent) : '';
         var cards = room.querySelectorAll('.card-grid > .item-card:not(.room-drop-tile)');
         for (var c=0;c<cards.length;c++){
           var card = cards[c];
@@ -16194,19 +16213,63 @@
           var brandEl = card.querySelector('.card-eyebrow .brand');
           var dealerEl = card.querySelector('.card-eyebrow .dealer');
           var descEl = card.querySelector('.card-desc');
+          var title = descEl ? clean(descEl.textContent) : '';
           if (brandEl) parts.push(brandEl.textContent);
-          if (dealerEl) parts.push(dealerEl.textContent);
+          if (dealerEl && !clientSafe) parts.push(dealerEl.textContent);
           if (descEl) parts.push(descEl.textContent);
-          var specVs = card.querySelectorAll('.spec-v');
-          for (var s=0;s<specVs.length;s++) parts.push(specVs[s].textContent);
-          var trackInput = card.querySelector('.tracking-input');
-          if (trackInput && trackInput.value) parts.push(trackInput.value);
-          var text = parts.join(' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').toLowerCase();
+          var specs = card.querySelectorAll('.spec');
+          for (var s=0;s<specs.length;s++){
+            if (clientSafe && specs[s].closest && specs[s].closest('.price-block')) continue;
+            var v = specs[s].querySelector('.spec-v');
+            if (v) parts.push(v.textContent);
+          }
+          var rowEl = card.querySelector('[data-row]');
+          var row = rowEl ? rowEl.getAttribute('data-row') : '';
+          var status = '';
+          if (row && !clientSafe){
+            var active = document.querySelector('#status-' + row + ' .status-opt.active');
+            if (active) status = clean(active.textContent);
+            if (status) parts.push(status);
+            var trackInput = card.querySelector('.tracking-input');
+            if (trackInput && trackInput.value) parts.push(trackInput.value);
+          }
+          if (row){
+            var noteEl = document.getElementById('notes-' + row);
+            var noteText = noteEl ? noteEl.value : ((notesByRow[row] || {}).text || '');
+            if (noteText) parts.push(String(noteText).slice(0, 600));
+            (specsByRow[row] || []).forEach(function(f){ if (f && f.name) parts.push(f.name); });
+          }
+          var text = clean(parts.join(' ')).toLowerCase();
           if (!text) continue;
-          index.push({tradeSlug: tradeSlug, tradeLabel: tradeLabel, roomAnchor: roomAnchor, roomName: roomName, text: text});
+          index.push({kind: 'item', tradeSlug: tradeSlug, tradeLabel: tradeLabel, roomAnchor: roomAnchor, roomName: roomName,
+            cardId: card.id || '', title: title, status: status, text: text});
         }
+        // Room plan excerpts attached to this room in this trade.
+        var excerptFiles = specsByRow[planRowKey(tradeSlug, roomAnchor)] || [];
+        excerptFiles.forEach(function(f){
+          if (!f || !f.name) return;
+          index.push({kind: 'drawing', tradeSlug: tradeSlug, tradeLabel: tradeLabel, roomAnchor: roomAnchor, roomName: roomName,
+            title: f.name, drawingKind: 'Room plan', url: f.url || ('/_blob/' + encodeURIComponent(f.id)), fileType: f.type || '',
+            text: (f.name + ' room plan ' + roomName).toLowerCase()});
+        });
       }
     }
+    Object.keys(plansCache).forEach(function(id){
+      var p = plansCache[id] || {};
+      var kindLabel = drawingKindLabel(p.kind) || 'Plan';
+      var roomsTxt = Array.isArray(p.rooms) ? p.rooms.join(', ') : '';
+      index.push({kind: 'drawing', tradeSlug: 'plans', tradeLabel: 'Project Plans', roomAnchor: '', roomName: roomsTxt,
+        title: p.name || 'Untitled file', drawingKind: kindLabel, url: p.url || ('/_blob/' + encodeURIComponent(p.fileId)), fileType: p.contentType || '',
+        text: ((p.name || '') + ' ' + kindLabel + ' plan drawing ' + roomsTxt).toLowerCase()});
+    });
+    return index;
+  }
+
+  function reindexCurrentProject(){
+    if (!db || !canWrite) return;
+    if (!document.getElementById('project-root')) return;
+    var index = buildSearchEntries(false);
+    liveIndexCache = null;
     var pid = currentProjectId;
     db.collection('projects').doc(pid).update({searchIndex: index}).catch(function(){
       // The doc may not exist yet (a race with ensureMartinResidenceSeed's
@@ -16221,93 +16284,261 @@
   }
 
   function scheduleReindex(){
+    liveIndexCache = null;
     if (reindexTimer) clearTimeout(reindexTimer);
     reindexTimer = setTimeout(function(){ reindexTimer = null; reindexCurrentProject(); }, 800);
   }
 
-  function highlightSnippet(text, query){
-    var idx = text.toLowerCase().indexOf(query.toLowerCase());
-    if (idx === -1) return escapeHtml(text.slice(0, 90));
-    var start = Math.max(0, idx - 20);
-    var end = Math.min(text.length, idx + query.length + 50);
-    var before = escapeHtml(text.slice(start, idx));
-    var mid = escapeHtml(text.slice(idx, idx + query.length));
-    var after = escapeHtml(text.slice(idx + query.length, end));
-    return (start > 0 ? '…' : '') + before + '<mark>' + mid + '</mark>' + after + (end < text.length ? '…' : '');
+  // ---------- Search UI ----------
+  // The open project is always searched live from the page (so a change shows
+  // up immediately); other projects use their saved index. Every word typed
+  // must appear somewhere in the item, in any order ("pewter drain").
+  var IS_CLIENT_SEARCH = document.documentElement.getAttribute('data-client-view') === 'true';
+  var liveIndexCache = null, liveIndexAt = 0;
+  var searchFilter = 'all';      // all | item | drawing
+  var searchScope = 'all';       // all | here
+  var searchActiveIdx = -1;
+  var searchResultList = [];
+
+  function liveIndex(){
+    var now = Date.now();
+    if (!liveIndexCache || now - liveIndexAt > 3000){
+      liveIndexCache = buildSearchEntries(IS_CLIENT_SEARCH);
+      liveIndexAt = now;
+    }
+    return liveIndexCache;
   }
 
+  function searchTokens(query){
+    return query.toLowerCase().split(/\s+/).filter(function(t){ return t.length > 0; });
+  }
+
+  function entryHaystack(e){
+    return (e.text || '') + ' ' + String(e.title || '').toLowerCase() + ' ' + String(e.roomName || '').toLowerCase() + ' ' + String(e.tradeLabel || '').toLowerCase();
+  }
+
+  function scoreEntry(e, tokens){
+    var hay = entryHaystack(e);
+    var score = 0;
+    var title = String(e.title || '').toLowerCase();
+    for (var i=0;i<tokens.length;i++){
+      if (hay.indexOf(tokens[i]) === -1) return -1;
+      if (title.indexOf(tokens[i]) !== -1) score += 3;
+      if (String(e.roomName || '').toLowerCase().indexOf(tokens[i]) !== -1) score += 1;
+    }
+    return score;
+  }
+
+  function highlightTokens(text, tokens){
+    var src = String(text || '');
+    var lower = src.toLowerCase();
+    var marks = [];
+    tokens.forEach(function(t){
+      var from = 0, at;
+      while ((at = lower.indexOf(t, from)) !== -1){ marks.push([at, at + t.length]); from = at + t.length; }
+    });
+    marks.sort(function(a, b){ return a[0] - b[0]; });
+    var out = '', pos = 0;
+    marks.forEach(function(m){
+      if (m[0] < pos) return;
+      out += escapeHtml(src.slice(pos, m[0])) + '<mark>' + escapeHtml(src.slice(m[0], m[1])) + '</mark>';
+      pos = m[1];
+    });
+    return out + escapeHtml(src.slice(pos));
+  }
+
+  function snippetFor(text, tokens){
+    var lower = String(text || '').toLowerCase();
+    var first = -1;
+    tokens.forEach(function(t){ var at = lower.indexOf(t); if (at !== -1 && (first === -1 || at < first)) first = at; });
+    if (first === -1) return escapeHtml(String(text || '').slice(0, 110));
+    var start = Math.max(0, first - 30);
+    var end = Math.min(text.length, start + 140);
+    return (start > 0 ? '…' : '') + highlightTokens(text.slice(start, end), tokens) + (end < text.length ? '…' : '');
+  }
+
+  // Kept for anything else that still calls it.
+  function highlightSnippet(text, query){ return snippetFor(text, searchTokens(query)); }
+
   function collectSearchMatches(query){
-    var q = query.toLowerCase();
+    var tokens = searchTokens(query);
     var byProject = {};
+    if (!tokens.length) return byProject;
     var ids = Object.keys(projectsCache);
     if (ids.indexOf('martin-residence') === -1) ids.push('martin-residence');
+    if (ids.indexOf(currentProjectId) === -1) ids.push(currentProjectId);
+    ids.sort(function(a, b){ return (a === currentProjectId ? -1 : 0) - (b === currentProjectId ? -1 : 0); });
     ids.forEach(function(pid){
+      var here = pid === currentProjectId;
+      if ((searchScope === 'here' || IS_CLIENT_SEARCH) && !here) return;
       var info = projectsCache[pid] || {id: pid, name: (pid === 'martin-residence' ? MARTIN_RESIDENCE_NAME : pid)};
-      var idx = info.searchIndex || [];
+      var idx = here ? liveIndex() : (info.searchIndex || []);
       var matches = [];
-      for (var i=0;i<idx.length && matches.length < 8; i++){
-        if (idx[i] && idx[i].text && idx[i].text.indexOf(q) !== -1) matches.push(idx[i]);
+      for (var i=0;i<idx.length;i++){
+        var e = idx[i];
+        if (!e) continue;
+        var kind = e.kind || 'item';
+        if (searchFilter !== 'all' && kind !== searchFilter) continue;
+        var sc = scoreEntry(e, tokens);
+        if (sc >= 0) matches.push({e: e, score: sc});
       }
-      if (matches.length) byProject[pid] = {name: info.name || pid, rows: matches};
+      matches.sort(function(a, b){ return b.score - a.score; });
+      if (matches.length) byProject[pid] = {name: info.name || pid, total: matches.length, rows: matches.slice(0, 30).map(function(m){ return m.e; })};
     });
     return byProject;
+  }
+
+  function searchControlsHtml(){
+    function chip(attr, val, label, cur){
+      return '<button type="button" class="search-chip' + (cur === val ? ' active' : '') + '" ' + attr + '="' + val + '">' + label + '</button>';
+    }
+    return '<div class="search-controls">' +
+      chip('data-search-filter', 'all', 'Everything', searchFilter) +
+      chip('data-search-filter', 'item', 'Items', searchFilter) +
+      chip('data-search-filter', 'drawing', 'Drawings &amp; plans', searchFilter) +
+      (IS_CLIENT_SEARCH ? '' : '<span class="search-controls-sep"></span>' +
+        chip('data-search-scope', 'all', 'All projects', searchScope) +
+        chip('data-search-scope', 'here', 'This project', searchScope)) +
+    '</div>';
   }
 
   function renderSearchResults(query){
     var panel = document.getElementById('search-results-panel');
     if (!panel) return;
     query = (query || '').replace(/^\s+|\s+$/g, '');
+    searchResultList = [];
+    searchActiveIdx = -1;
     if (!query){ panel.hidden = true; panel.innerHTML = ''; return; }
+    var tokens = searchTokens(query);
     var byProject = collectSearchMatches(query);
     var pids = Object.keys(byProject);
+    var out = searchControlsHtml();
     if (!pids.length){
-      panel.innerHTML = '<div class="search-results-empty">No matches for “' + escapeHtml(query) + '”.</div>';
+      out += '<div class="search-results-empty">No matches for “' + escapeHtml(query) + '”.' +
+        (searchFilter !== 'all' || searchScope !== 'all' ? ' Try “Everything” / “All projects”.' : '') + '</div>';
+      panel.innerHTML = out;
       panel.hidden = false;
       return;
     }
-    var out = '';
     pids.forEach(function(pid){
       var group = byProject[pid];
-      out += '<div class="search-group"><div class="search-group-title">' + escapeHtml(group.name) + '</div>';
+      out += '<div class="search-group"><div class="search-group-title">' + escapeHtml(group.name) +
+        ' <span class="search-group-count">' + group.total + (group.total === 1 ? ' match' : ' matches') +
+        (group.total > group.rows.length ? ' · showing ' + group.rows.length : '') + '</span></div>';
       group.rows.forEach(function(row){
-        out += '<button type="button" class="search-result-row" data-project-id="' + escapeHtml(pid) +
-          '" data-trade-slug="' + escapeHtml(row.tradeSlug) + '" data-room-anchor="' + escapeHtml(row.roomAnchor) + '">' +
-          '<div class="search-result-trade">' + escapeHtml(row.tradeLabel) + ' — ' + escapeHtml(row.roomName) + '</div>' +
-          '<div class="search-result-snippet">' + highlightSnippet(row.text, query) + '</div>' +
+        var n = searchResultList.length;
+        searchResultList.push({pid: pid, row: row});
+        var isDrawing = (row.kind === 'drawing');
+        var title = row.title || (row.text || '').slice(0, 60);
+        var where = isDrawing
+          ? (escapeHtml(row.drawingKind || 'Drawing') + (row.roomName ? ' · ' + escapeHtml(row.roomName) : '') + (row.tradeSlug !== 'plans' ? ' · ' + escapeHtml(row.tradeLabel) : ''))
+          : (escapeHtml(row.tradeLabel) + ' — ' + escapeHtml(row.roomName));
+        out += '<button type="button" class="search-result-row" data-result-idx="' + n + '">' +
+          '<div class="search-result-title">' +
+            (isDrawing ? '<span class="search-kind-tag">' + (/pdf/.test(row.fileType || '') ? 'PDF' : 'DWG') + '</span>' : '') +
+            '<span class="search-result-name">' + highlightTokens(title, tokens) + '</span>' +
+            (row.status && row.status !== 'Waiting' ? '<span class="search-status-chip">' + escapeHtml(row.status) + '</span>' : '') +
+          '</div>' +
+          '<div class="search-result-trade">' + where + '</div>' +
+          (isDrawing ? '' : '<div class="search-result-snippet">' + snippetFor(row.text || '', tokens) + '</div>') +
         '</button>';
       });
       out += '</div>';
     });
+    out += '<div class="search-hint">↑ ↓ to move · Enter to open · Esc to close</div>';
     panel.innerHTML = out;
     panel.hidden = false;
   }
 
-  function goToSearchResult(projectId, tradeSlug, roomAnchor){
+  function setSearchActive(i){
+    var panel = document.getElementById('search-results-panel');
+    if (!panel || !searchResultList.length) return;
+    searchActiveIdx = (i + searchResultList.length) % searchResultList.length;
+    var rows = panel.querySelectorAll('.search-result-row');
+    for (var k=0;k<rows.length;k++) rows[k].classList.toggle('active', k === searchActiveIdx);
+    var el = rows[searchActiveIdx];
+    if (el && el.scrollIntoView) el.scrollIntoView({block: 'nearest'});
+  }
+
+  function flashCard(cardId){
+    var card = cardId ? document.getElementById(cardId) : null;
+    if (!card) return false;
+    if (card.scrollIntoView) card.scrollIntoView({block: 'center'});
+    card.classList.remove('search-flash');
+    void card.offsetWidth;
+    card.classList.add('search-flash');
+    setTimeout(function(){ card.classList.remove('search-flash'); }, 2600);
+    return true;
+  }
+
+  function goToSearchResult(projectId, tradeSlug, roomAnchor, row){
     if (projectId !== currentProjectId) switchToProject(projectId);
+    row = row || {};
+    if (row.kind === 'drawing' && row.url){
+      if (tradeSlug !== 'plans' && roomAnchor){ selectTrade(tradeSlug); showRoom(tradeSlug, roomAnchor); }
+      if (/pdf/.test(row.fileType || '')) openPdfViewer(row.url, row.title);
+      else if ((row.fileType || '').indexOf('image/') === 0) openLightbox(row.url, row.title);
+      else window.open(row.url, '_blank', 'noopener');
+      return;
+    }
     selectTrade(tradeSlug);
+    if (!roomAnchor) return;
     showRoom(tradeSlug, roomAnchor);
-    var target = document.getElementById(roomAnchor);
-    if (target && target.scrollIntoView) target.scrollIntoView({block: 'start'});
+    if (!flashCard(row.cardId)){
+      var target = document.getElementById(roomAnchor);
+      if (target && target.scrollIntoView) target.scrollIntoView({block: 'start'});
+    }
+  }
+
+  function openSearchResult(i){
+    var hit = searchResultList[i];
+    if (!hit) return;
+    var input = document.getElementById('global-search-input');
+    var panel = document.getElementById('search-results-panel');
+    if (panel) panel.hidden = true;
+    if (input){ input.value = ''; input.blur(); }
+    goToSearchResult(hit.pid, hit.row.tradeSlug, hit.row.roomAnchor, hit.row);
   }
 
   function wireGlobalSearch(){
     var input = document.getElementById('global-search-input');
     var panel = document.getElementById('search-results-panel');
     if (!input || !panel) return;
+    input.setAttribute('placeholder', IS_CLIENT_SEARCH
+      ? 'Search items, models, finishes, rooms, drawings…'
+      : 'Search items, models, finishes, PO #s, notes, drawings — every project…');
     input.addEventListener('input', function(){ renderSearchResults(input.value); });
-    input.addEventListener('focus', function(){ if (input.value) renderSearchResults(input.value); });
+    input.addEventListener('focus', function(){ liveIndexCache = null; if (input.value) renderSearchResults(input.value); });
+    input.addEventListener('keydown', function(e){
+      if (e.key === 'ArrowDown'){ e.preventDefault(); setSearchActive(searchActiveIdx + 1); }
+      else if (e.key === 'ArrowUp'){ e.preventDefault(); setSearchActive(searchActiveIdx - 1); }
+      else if (e.key === 'Enter'){ e.preventDefault(); openSearchResult(searchActiveIdx >= 0 ? searchActiveIdx : 0); }
+      else if (e.key === 'Escape'){ panel.hidden = true; input.blur(); }
+    });
+    document.addEventListener('keydown', function(e){
+      var tag = (e.target && e.target.tagName) || '';
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(tag) && !(e.target && e.target.isContentEditable)){
+        e.preventDefault();
+        input.focus();
+      }
+    });
     document.addEventListener('click', function(e){
-      if (!panel.hidden && e.target !== input && !panel.contains(e.target)){ panel.hidden = true; }
+      // A chip click re-renders the panel, detaching the clicked node -- that is still a click inside.
+      if (!panel.hidden && e.target !== input && !panel.contains(e.target) && document.contains(e.target)){ panel.hidden = true; }
+    });
+    panel.addEventListener('mousedown', function(e){
+      // Keep focus in the box when a filter chip is clicked.
+      if (e.target.closest && e.target.closest('.search-chip')) e.preventDefault();
     });
     panel.addEventListener('click', function(e){
-      var btn = e.target.closest ? e.target.closest('.search-result-row') : null;
+      if (!e.target.closest) return;
+      var f = e.target.closest('[data-search-filter]');
+      if (f){ searchFilter = f.getAttribute('data-search-filter'); renderSearchResults(input.value); return; }
+      var sc = e.target.closest('[data-search-scope]');
+      if (sc){ searchScope = sc.getAttribute('data-search-scope'); renderSearchResults(input.value); return; }
+      var btn = e.target.closest('.search-result-row');
       if (!btn) return;
-      var pid = btn.getAttribute('data-project-id');
-      var tradeSlug = btn.getAttribute('data-trade-slug');
-      var roomAnchor = btn.getAttribute('data-room-anchor');
-      panel.hidden = true;
-      input.value = '';
-      goToSearchResult(pid, tradeSlug, roomAnchor);
+      openSearchResult(parseInt(btn.getAttribute('data-result-idx'), 10));
     });
   }
 
