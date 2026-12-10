@@ -11013,6 +11013,47 @@
   .save-failed-banner{border-color:var(--pending); color:var(--pending);}
   .readonly-banner button, .save-failed-banner button{background:none; border:none; color:var(--accent-ink); font:inherit; font-weight:600; text-decoration:underline; cursor:pointer; padding:0;}
   [data-client-view="true"] .readonly-banner{display:none !important;}
+  /* ---------- Field view (?view=field): read-only, no pricing anywhere ---------- */
+  .field-view-banner{
+    display:none; background:var(--gold); color:#fff;
+    font-family:'Inter',sans-serif; font-size:12.5px; font-weight:600;
+    text-align:center; padding:8px 14px;
+  }
+  [data-field-view="true"] .field-view-banner{display:block;}
+  [data-field-view="true"] .readonly-banner,
+  [data-field-view="true"] .client-view-link,
+  [data-field-view="true"] .ask-btn,
+  [data-field-view="true"] .inbox-link,
+  [data-field-view="true"] .trade-panel[data-trade="inbox"],
+  [data-field-view="true"] .followup-link,
+  [data-field-view="true"] .trade-panel[data-trade="followup"],
+  [data-field-view="true"] .attn-bell,
+  [data-field-view="true"] .rename-room-btn,
+  [data-field-view="true"] .merge-room-btn,
+  [data-client-view="true"] .rename-room-btn,
+  [data-client-view="true"] .merge-room-btn{display:none !important;}
+  /* every price: item amounts, room and trade subtotals, schedule totals */
+  [data-field-view="true"] .price-amt,
+  [data-field-view="true"] .price-block--pending,
+  [data-field-view="true"] .room-sub,
+  [data-field-view="true"] .toc-sub,
+  [data-field-view="true"] .grand-total,
+  [data-field-view="true"] .meta-item:has([id$="-priced-v"]),
+  [data-field-view="true"] .meta-item:has([id$="-total-v"]),
+  [data-client-view="true"] .room-sub,
+  [data-client-view="true"] .toc-sub,
+  [data-client-view="true"] .grand-total,
+  [data-client-view="true"] .meta-item:has([id$="-priced-v"]),
+  [data-client-view="true"] .meta-item:has([id$="-total-v"]){display:none !important;}
+  /* keep the quantity -- the crew needs it -- but nothing priced */
+  [data-field-view="true"] .price-qty{font-size:13px; font-weight:600; color:var(--ink);}
+  [data-field-view="true"] .notes-input{
+    opacity:1 !important; cursor:default !important; resize:none;
+    background:var(--surface-2); border:1px solid var(--line); color:var(--ink);
+    field-sizing:content; min-height:0;
+  }
+  [data-field-view="true"] .notes-input:placeholder-shown,
+  [data-field-view="true"] .tracking-input:placeholder-shown{display:none !important;}
   /* Client view: show the status update note as plain read-only text,
      and hide the box entirely when there's no note yet. */
   [data-client-view="true"] .notes-input{
@@ -11087,6 +11128,7 @@
   [data-client-view="true"] .trade-panel[data-trade="followup"]{display:none !important;}
 </style>
 <div class="client-view-banner">Client view — simplified, read-only. Pricing, vendor names and internal notes are hidden.</div>
+<div class="field-view-banner">Field view — read-only. Pricing is hidden.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -11106,6 +11148,11 @@
   var SUPABASE_URL = 'https://iaxrqkoitrwurfxrxkfm.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_T-pI6J3EtK2BCvASR7U9qw_w4WF93S0';
   var IS_CLIENT_VIEW = /(^|[?&])view=client(&|$)/.test(window.location.search);
+  // Field view: everything the crew needs (items, models, finishes, status,
+  // drawings, spec sheets) with every price and total hidden. Read-only.
+  var IS_FIELD_VIEW = !IS_CLIENT_VIEW && /(^|[?&])view=field(&|$)/.test(window.location.search);
+  if (IS_FIELD_VIEW) document.documentElement.setAttribute('data-field-view', 'true');
+  var IS_READONLY_VIEW = IS_CLIENT_VIEW || IS_FIELD_VIEW;
 
   if (IS_CLIENT_VIEW) document.documentElement.setAttribute('data-client-view', 'true');
 
@@ -11141,7 +11188,7 @@
     d.querySelector('button').addEventListener('click', function(){ setPass(''); window.location.reload(); });
     document.body.appendChild(d);
   }
-  var authReady = (sb && !IS_CLIENT_VIEW && getPass())
+  var authReady = (sb && !IS_READONLY_VIEW && getPass())
     ? sb.rpc('schedule_check', {p_pass: getPass()}).then(function(res){ signedIn = !res.error && res.data === true; }, function(){ signedIn = false; })
     : Promise.resolve();
 
@@ -11293,9 +11340,9 @@
   // had a hook for, now driven by ?view=client instead of a claude.ai
   // viewer role.
   var userCapability = {
-    can: function(name){ return name === 'data.write' ? (signedIn && !IS_CLIENT_VIEW) : true; },
-    isOwner: function(){ return signedIn && !IS_CLIENT_VIEW; },
-    canEdit: function(){ return signedIn && !IS_CLIENT_VIEW; }
+    can: function(name){ return name === 'data.write' ? (signedIn && !IS_READONLY_VIEW) : true; },
+    isOwner: function(){ return signedIn && !IS_READONLY_VIEW; },
+    canEdit: function(){ return signedIn && !IS_READONLY_VIEW; }
   };
 
   window.claude = {
@@ -11311,7 +11358,7 @@
   // A small "Client view" link in the project bar so staff can grab a
   // shareable read-only link without typing the query string by hand.
   document.addEventListener('DOMContentLoaded', function(){
-    if (IS_CLIENT_VIEW) return;
+    if (IS_READONLY_VIEW) return;
     var bar = document.querySelector('.project-bar');
     if (!bar) return;
     var a = document.createElement('a');
@@ -11321,6 +11368,14 @@
     a.rel = 'noopener';
     a.href = window.location.pathname + '?view=client';
     bar.appendChild(a);
+    var fa = document.createElement('a');
+    fa.className = 'client-view-link';
+    fa.textContent = 'Field view link';
+    fa.title = 'Read-only view for the field crew — no pricing';
+    fa.target = '_blank';
+    fa.rel = 'noopener';
+    fa.href = window.location.pathname + '?view=field';
+    bar.appendChild(fa);
 
     var btn = document.createElement('button');
     btn.type = 'button';
