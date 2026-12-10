@@ -573,6 +573,15 @@
     border-radius:999px; padding:2px 10px; cursor:pointer;
   }
   .plan-tag-btn:hover{border-color:var(--accent); color:var(--accent-ink);}
+  .plan-chip--old{background:var(--surface-2); color:var(--ink-faint);}
+  .plan-chip--suggest{background:none; border:1px dashed var(--accent); color:var(--accent-ink);}
+  .plan-card--old{opacity:0.6;}
+  .plan-card-folder{font-size:11px; color:var(--ink-faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .plans-filter{display:flex; flex-wrap:wrap; gap:6px; margin:18px 0 12px;}
+  .plans-filter button{font-family:'Inter',sans-serif; font-size:12px; border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:999px; padding:4px 12px; cursor:pointer;}
+  .plans-filter button.active{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .drawing-updated{font-size:9.5px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#fff; background:var(--pending); border-radius:999px; padding:1px 7px; align-self:flex-start;}
+  .plan-tagger-hint{font-size:12px; color:var(--accent-ink); background:var(--accent-soft); border-radius:8px; padding:6px 10px; margin:0 0 10px;}
   .plan-tagger{flex-basis:100%; border-top:1px solid var(--line); padding-top:12px; margin-top:4px;}
   .plan-tagger label.plan-tagger-k{font-size:10.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-faint); display:block; margin:0 0 6px;}
   .plan-tagger select{font:inherit; font-size:13px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); margin-bottom:12px;}
@@ -994,6 +1003,23 @@
     background:none; border:1px solid var(--line); border-radius:100px; padding:5px 11px; cursor:pointer;
   }
   .attn-row-review:hover{color:var(--ink); border-color:var(--ink-faint);}
+  .attn-row-actions{flex-wrap:wrap;}
+  .attn-row-act{
+    font-family:'Inter',sans-serif; font-size:11.5px; font-weight:600; color:#fff; background:var(--accent);
+    border:1px solid var(--accent); border-radius:100px; padding:5px 11px; cursor:pointer;
+  }
+  .attn-row-note{font-size:11.5px; color:var(--ink-soft);}
+  .attn-changes{display:flex; flex-direction:column; gap:6px; margin-top:4px; padding:8px; border-radius:8px; background:var(--surface-2);}
+  .attn-changes[hidden]{display:none;}
+  .attn-change{display:grid; grid-template-columns:auto 1fr; gap:4px 8px; font-size:12px; align-items:start;}
+  .attn-change input{margin-top:2px;}
+  .attn-change-room{font-size:10.5px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:0.04em;}
+  .attn-change-item{font-weight:600; color:var(--ink);}
+  .attn-change-diff{color:var(--ink-soft);}
+  .attn-change-diff s{color:var(--pending);}
+  .attn-change-diff b{color:var(--accent-ink); font-weight:600;}
+  .attn-change.done .attn-change-item, .attn-change.done .attn-change-diff{opacity:0.5;}
+  .attn-change-go{border:none; background:none; color:var(--accent-ink); text-decoration:underline; cursor:pointer; font:inherit; font-size:11.5px; padding:0; justify-self:start;}
 
   @media (max-width:640px){
     .project-bar{flex-direction:column;}
@@ -12232,10 +12258,13 @@
         '</div>' +
         '<div class="attn-row-name">' + escapeHtml(f.name || f.path || 'Untitled file') + '</div>' +
         (metaBits.length ? '<div class="attn-row-meta">' + escapeHtml(metaBits.join(' · ')) + '</div>' : '') +
+        attnExtraHtml(id, f) +
         '<div class="attn-row-actions">' +
+          attnActionHtml(id, f) +
           linkHtml +
           (canWrite ? '<button type="button" class="attn-row-review" data-attn-review="' + escapeHtml(id) + '">Mark reviewed</button>' : '') +
         '</div>' +
+        attnChangesHtml(id, f) +
       '</div>';
   }
 
@@ -12272,6 +12301,8 @@
       renderAttnPanel();
       updateAttnBadge();
     }, function(){ /* ignore live-sync errors -- bell just shows nothing */ }));
+    // Plans can arrive after the flags; redraw so "Tag rooms" buttons appear.
+    setTimeout(renderAttnPanel, 1500);
   }
 
   function wireAttnBell(){
@@ -12281,13 +12312,14 @@
     if (toggle && panel){
       toggle.addEventListener('click', function(){ panel.hidden = !panel.hidden; });
       document.addEventListener('click', function(e){
-        if (!panel.hidden && e.target !== toggle && !toggle.contains(e.target) && !panel.contains(e.target)){
+        if (!panel.hidden && e.target !== toggle && !toggle.contains(e.target) && !panel.contains(e.target) && document.contains(e.target)){
           panel.hidden = true;
         }
       });
     }
     if (list){
       list.addEventListener('click', function(e){
+        if (handleAttnExtraClick(e)) return;
         var btn = e.target.closest ? e.target.closest('[data-attn-review]') : null;
         if (!btn) return;
         markAttnReviewed(btn.getAttribute('data-attn-review'));
@@ -12963,11 +12995,12 @@
     var dateText = data.uploadedAt ? fmtDateJs(String(data.uploadedAt).slice(0, 10)) : '';
     var metaText = fmtSize(data.size) + (dateText ? ' · ' + dateText : '');
     var url = data.url || ('/_blob/' + encodeURIComponent(data.fileId));
+    if (data.source === 'dropbox') return dropboxPlanCardHtml(id, data);
     var icon = isImage
       ? '<img class="plan-card-thumb" src="' + url + '" alt="" loading="lazy" data-lightbox-src="' + url + '" data-lightbox-name="' + escapeHtml(name) + '">'
       : '<div class="plan-card-icon"' + (isPdf ? ' data-pdfview-src="' + url + '" data-pdfview-name="' + escapeHtml(name) + '"' : '') + '>' + tag + '</div>';
     return '' +
-      '<div class="plan-card" id="plancard-' + id + '">' +
+      '<div class="plan-card" id="plancard-' + id + '" data-plan-state="' + planState(data) + '">' +
         icon +
         '<div class="plan-card-body">' +
           '<a class="plan-card-name" href="' + url + '" target="_blank" rel="noopener"' +
@@ -12983,6 +13016,7 @@
   function updatePlansEmptyHint(){
     var hint = document.getElementById('plans-empty-hint');
     var n = Object.keys(plansCache).length;
+    updatePlansFilterCounts();
     if (hint) hint.hidden = n > 0;
     var flag = document.getElementById('plans-count-flag');
     if (flag) flag.textContent = n > 0 ? (n + (n === 1 ? ' plan' : ' plans')) : '';
@@ -12995,6 +13029,7 @@
     var wrap = document.createElement('div');
     wrap.innerHTML = planCardHtml(id, data);
     container.insertBefore(wrap.firstChild, container.firstChild);
+    sortPlanCards();
     updatePlansEmptyHint();
   }
 
@@ -13123,6 +13158,222 @@
     });
   }
 
+  // ---------- Plans linked from Dropbox ----------
+  // The daily Dropbox check adds every current drawing in the project's
+  // "Plans and Specs" folder as a plan with source:'dropbox' (a link that
+  // opens the file in Dropbox, no copy stored here), suggests rooms for it,
+  // and, when a newer version of a drawing arrives, marks the old one
+  // replacedBy the new one and carries its room tags over.
+  var plansFilter = 'all';
+
+  function planState(data){
+    data = data || {};
+    if (data.replacedBy) return 'old';
+    if (Array.isArray(data.rooms) && data.rooms.length) return 'tagged';
+    return 'untagged';
+  }
+
+  function dropboxFolderLabel(path){
+    var parts = String(path || '').split('/').filter(Boolean);
+    parts.pop();
+    var tail = parts.slice(-2).map(function(x){ return x.replace(/^[\d.]+\s*/, ''); });
+    return tail.join(' › ');
+  }
+
+  function dropboxPlanCardHtml(id, data){
+    var name = data.name || 'Untitled file';
+    var dateText = data.modifiedTime ? fmtDateJs(String(data.modifiedTime).slice(0, 10)) : '';
+    var folder = dropboxFolderLabel(data.dropboxPath);
+    return '' +
+      '<div class="plan-card' + (data.replacedBy ? ' plan-card--old' : '') + '" id="plancard-' + id + '" data-plan-state="' + planState(data) + '">' +
+        '<div class="plan-card-icon" title="Stored in Dropbox">DBX</div>' +
+        '<div class="plan-card-body">' +
+          '<a class="plan-card-name" href="' + escapeHtml(data.url || '#') + '" target="_blank" rel="noopener">' + escapeHtml(name) + '</a>' +
+          '<div class="plan-card-meta">Dropbox' + (dateText ? ' · updated ' + escapeHtml(dateText) : '') + '</div>' +
+          (folder ? '<div class="plan-card-folder" title="' + escapeHtml(data.dropboxPath || '') + '">' + escapeHtml(folder) + '</div>' : '') +
+        '</div>' +
+        (canWrite ? '<button type="button" class="plan-card-remove" data-plan-remove="' + id + '" aria-label="Remove plan" title="Remove from this page (the file stays in Dropbox)">×</button>' : '') +
+        planTagsHtml(id, data) +
+      '</div>';
+  }
+
+  function sortPlanCards(){
+    var container = document.getElementById('plans-cards');
+    if (!container) return;
+    var cards = Array.prototype.slice.call(container.children);
+    var rank = {untagged: 0, tagged: 1, old: 2};
+    cards.sort(function(a, b){
+      var da = plansCache[a.id.replace('plancard-', '')] || {}, db_ = plansCache[b.id.replace('plancard-', '')] || {};
+      var ra = rank[planState(da)], rb = rank[planState(db_)];
+      if (ra !== rb) return ra - rb;
+      var ta = da.modifiedTime || da.uploadedAt || '', tb = db_.modifiedTime || db_.uploadedAt || '';
+      return ta < tb ? 1 : (ta > tb ? -1 : 0);
+    });
+    cards.forEach(function(c){ container.appendChild(c); });
+  }
+
+  function applyPlansFilter(){
+    var container = document.getElementById('plans-cards');
+    if (!container) return;
+    Array.prototype.forEach.call(container.children, function(card){
+      var st = card.getAttribute('data-plan-state') || 'untagged';
+      var show = plansFilter === 'all' ? st !== 'old' : st === plansFilter;
+      card.hidden = !show;
+    });
+  }
+
+  function updatePlansFilterCounts(){
+    var bar = document.getElementById('plans-filter');
+    if (!bar) return;
+    var n = {all: 0, untagged: 0, tagged: 0, old: 0};
+    Object.keys(plansCache).forEach(function(id){
+      var st = planState(plansCache[id]);
+      n[st]++;
+      if (st !== 'old') n.all++;
+    });
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-plans-filter]'), function(b){
+      var f = b.getAttribute('data-plans-filter');
+      b.querySelector('span').textContent = n[f] ? ' (' + n[f] + ')' : '';
+      b.hidden = (f === 'old' && !n.old);
+      b.classList.toggle('active', f === plansFilter);
+    });
+    bar.hidden = Object.keys(plansCache).length === 0;
+    applyPlansFilter();
+  }
+
+  function wirePlansFilter(){
+    var cards = document.getElementById('plans-cards');
+    if (!cards || document.getElementById('plans-filter')) return;
+    var bar = document.createElement('div');
+    bar.className = 'plans-filter';
+    bar.id = 'plans-filter';
+    bar.innerHTML =
+      '<button type="button" data-plans-filter="all">All<span></span></button>' +
+      '<button type="button" data-plans-filter="untagged">Needs room tags<span></span></button>' +
+      '<button type="button" data-plans-filter="tagged">Tagged<span></span></button>' +
+      '<button type="button" data-plans-filter="old">Older versions<span></span></button>';
+    cards.parentNode.insertBefore(bar, cards);
+    bar.addEventListener('click', function(e){
+      var b = e.target.closest ? e.target.closest('[data-plans-filter]') : null;
+      if (!b) return;
+      plansFilter = b.getAttribute('data-plans-filter');
+      updatePlansFilterCounts();
+    });
+    updatePlansFilterCounts();
+  }
+
+  function openPlanTagger(planId){
+    selectTrade('plans');
+    plansFilter = 'all';
+    var prev = openPlanTaggerId;
+    openPlanTaggerId = planId;
+    if (prev && prev !== planId) refreshPlanCard(prev);
+    refreshPlanCard(planId);
+    updatePlansFilterCounts();
+    var card = document.getElementById('plancard-' + planId);
+    if (card && card.scrollIntoView) card.scrollIntoView({block: 'center'});
+  }
+
+  // ---------- Dropbox bell: room tagging + schedule changes ----------
+  function attnExtraHtml(id, f){
+    var out = '';
+    if (f.replacesName) out += '<div class="attn-row-note">Newer version of “' + escapeHtml(f.replacesName) + '” — its room tags carried over.</div>';
+    var plan = f.planId ? plansCache[f.planId] : null;
+    if (plan && Array.isArray(plan.rooms) && plan.rooms.length){
+      out += '<div class="attn-row-note">On room pages: ' + escapeHtml(plan.rooms.join(', ')) + '</div>';
+    } else if (plan && Array.isArray(plan.suggestedRooms) && plan.suggestedRooms.length){
+      out += '<div class="attn-row-note">Suggested rooms: ' + escapeHtml(plan.suggestedRooms.join(', ')) + '</div>';
+    }
+    if (f.summary) out += '<div class="attn-row-note">' + escapeHtml(f.summary) + '</div>';
+    return out;
+  }
+
+  function attnActionHtml(id, f){
+    var out = '';
+    var plan = f.planId ? plansCache[f.planId] : null;
+    if (plan && canWrite && !(Array.isArray(plan.rooms) && plan.rooms.length)){
+      out += '<button type="button" class="attn-row-act" data-attn-tag="' + escapeHtml(f.planId) + '">Tag rooms</button>';
+    }
+    var changes = Array.isArray(f.changes) ? f.changes : [];
+    if (changes.length){
+      var done = f.changesDone || {};
+      var left = changes.filter(function(c, i){ return !done[i]; }).length;
+      out += '<button type="button" class="attn-row-act" data-attn-toggle="' + escapeHtml(id) + '">Review ' + changes.length + ' change' + (changes.length === 1 ? '' : 's') +
+        (left < changes.length ? ' (' + left + ' left)' : '') + '</button>';
+    }
+    return out;
+  }
+
+  var attnOpenChanges = {};
+  function attnChangesHtml(id, f){
+    var changes = Array.isArray(f.changes) ? f.changes : [];
+    if (!changes.length) return '';
+    var done = f.changesDone || {};
+    return '<div class="attn-changes" id="attnchg-' + escapeHtml(id) + '"' + (attnOpenChanges[id] ? '' : ' hidden') + '>' +
+      changes.map(function(c, i){
+        var diff = '';
+        if (c.field) diff += escapeHtml(c.field) + ': ';
+        if (c.was) diff += '<s>' + escapeHtml(c.was) + '</s> → ';
+        if (c.now) diff += '<b>' + escapeHtml(c.now) + '</b>';
+        if (c.note) diff += (diff ? ' — ' : '') + escapeHtml(c.note);
+        return '<div class="attn-change' + (done[i] ? ' done' : '') + '">' +
+          '<input type="checkbox" data-attn-done="' + escapeHtml(id) + '" data-idx="' + i + '"' + (done[i] ? ' checked' : '') + (canWrite ? '' : ' disabled') + ' aria-label="Mark handled">' +
+          '<div>' +
+            (c.room ? '<div class="attn-change-room">' + escapeHtml(c.room) + '</div>' : '') +
+            '<div class="attn-change-item">' + escapeHtml(c.item || '') + '</div>' +
+            '<div class="attn-change-diff">' + diff + '</div>' +
+            (c.roomAnchor ? '<button type="button" class="attn-change-go" data-attn-go="' + escapeHtml(id) + '" data-idx="' + i + '">Go to item ▸</button>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+  }
+
+  function handleAttnExtraClick(e){
+    if (!e.target.closest) return false;
+    var tag = e.target.closest('[data-attn-tag]');
+    if (tag){
+      var panel = document.getElementById('attn-panel');
+      if (panel) panel.hidden = true;
+      openPlanTagger(tag.getAttribute('data-attn-tag'));
+      return true;
+    }
+    var tog = e.target.closest('[data-attn-toggle]');
+    if (tog){
+      var tid = tog.getAttribute('data-attn-toggle');
+      attnOpenChanges[tid] = !attnOpenChanges[tid];
+      var box = document.getElementById('attnchg-' + tid);
+      if (box) box.hidden = !attnOpenChanges[tid];
+      return true;
+    }
+    var chk = e.target.closest('[data-attn-done]');
+    if (chk){
+      var fid = chk.getAttribute('data-attn-done');
+      var idx = chk.getAttribute('data-idx');
+      var f = attnFlagsCache[fid];
+      if (!f || !db || !canWrite) return true;
+      var doneMap = {};
+      var prevDone = f.changesDone || {};
+      for (var k in prevDone) if (prevDone.hasOwnProperty(k)) doneMap[k] = prevDone[k];
+      if (chk.checked) doneMap[idx] = true; else delete doneMap[idx];
+      f.changesDone = doneMap;
+      renderAttnPanel();
+      db.collection('dropboxFlags').doc(fid).update({changesDone: doneMap}).catch(function(){});
+      return true;
+    }
+    var go = e.target.closest('[data-attn-go]');
+    if (go){
+      var gf = attnFlagsCache[go.getAttribute('data-attn-go')];
+      var c = gf && gf.changes ? gf.changes[parseInt(go.getAttribute('data-idx'), 10)] : null;
+      if (!c) return true;
+      var p2 = document.getElementById('attn-panel');
+      if (p2) p2.hidden = true;
+      goToSearchResult(currentProjectId, c.tradeSlug, c.roomAnchor, {cardId: c.cardId});
+      return true;
+    }
+    return false;
+  }
+
   // ---------- Room drawings ----------
   // Project plans can be tagged with the rooms they show (and what kind of
   // drawing they are). Opening any room, in any trade, then gathers in one
@@ -13138,6 +13389,8 @@
     {v: 'millwork', label: 'Millwork / cabinetry'},
     {v: 'finish-plan', label: 'Finish / tile plan'},
     {v: 'detail', label: 'Detail'},
+    {v: 'drawing-set', label: 'Drawing set'},
+    {v: 'shop-drawing', label: 'Shop drawing'},
     {v: 'other', label: 'Other'}
   ];
   var openPlanTaggerId = null;
@@ -13182,13 +13435,22 @@
     data = data || {};
     var rooms = Array.isArray(data.rooms) ? data.rooms : [];
     var chips = '';
+    if (data.replacedBy){
+      var newer = plansCache[data.replacedBy];
+      chips += '<span class="plan-chip plan-chip--old">Older version' + (newer ? ' — replaced by ' + escapeHtml(newer.name || '') : '') + '</span>';
+    }
     if (data.kind) chips += '<span class="plan-chip plan-chip--kind">' + escapeHtml(drawingKindLabel(data.kind)) + '</span>';
+    var sugg = (!rooms.length && Array.isArray(data.suggestedRooms)) ? data.suggestedRooms : [];
     if (rooms.length) {
       chips += rooms.map(function(r){ return '<span class="plan-chip">' + escapeHtml(r) + '</span>'; }).join('');
-    } else if (canWrite) {
+    } else if (canWrite && sugg.length && !data.replacedBy) {
+      chips += '<span class="plan-chip plan-chip--suggest" title="' + escapeHtml(sugg.join(', ')) + '">Suggested: ' +
+        escapeHtml(sugg.length > 4 ? (sugg.slice(0, 3).join(', ') + ' + ' + (sugg.length - 3) + ' more') : sugg.join(', ')) + '</span>' +
+        '<button type="button" class="plan-tag-btn" data-plan-accept="' + id + '">Accept</button>';
+    } else if (canWrite && !data.replacedBy) {
       chips += '<span class="plan-chip plan-chip--none">Not tagged to a room</span>';
     }
-    var btn = canWrite ? '<button type="button" class="plan-tag-btn" data-plan-tag="' + id + '">' + (rooms.length ? 'Edit rooms' : 'Tag rooms') + '</button>' : '';
+    var btn = canWrite ? '<button type="button" class="plan-tag-btn" data-plan-tag="' + id + '">' + (rooms.length ? 'Edit rooms' : (sugg.length ? 'Edit' : 'Tag rooms')) + '</button>' : '';
     if (!chips && !btn) return '';
     return '<div class="plan-card-tags">' + chips + btn + '</div>' +
       (openPlanTaggerId === id ? planTaggerHtml(id, data) : '');
@@ -13196,17 +13458,20 @@
 
   function planTaggerHtml(id, data){
     var tagged = {};
-    (Array.isArray(data.rooms) ? data.rooms : []).forEach(function(r){ tagged[r] = true; });
+    var useSugg = !(Array.isArray(data.rooms) && data.rooms.length) && Array.isArray(data.suggestedRooms) && data.suggestedRooms.length;
+    (useSugg ? data.suggestedRooms : (Array.isArray(data.rooms) ? data.rooms : [])).forEach(function(r){ tagged[r] = true; });
+    var kindNow = data.kind || (useSugg || !data.kind ? (data.suggestedKind || '') : '');
     var rooms = collectProjectRooms();
     Object.keys(tagged).forEach(function(r){ if (rooms.indexOf(r) === -1) rooms.push(r); });
     var kindOpts = '<option value="">Choose…</option>' + DRAWING_KINDS.map(function(k){
-      return '<option value="' + k.v + '"' + (data.kind === k.v ? ' selected' : '') + '>' + escapeHtml(k.label) + '</option>';
+      return '<option value="' + k.v + '"' + (kindNow === k.v ? ' selected' : '') + '>' + escapeHtml(k.label) + '</option>';
     }).join('');
     var boxes = rooms.length ? rooms.map(function(r){
       return '<label><input type="checkbox" value="' + escapeHtml(r) + '"' + (tagged[r] ? ' checked' : '') + '> ' + escapeHtml(r) + '</label>';
     }).join('') : '<p class="room-drawings-empty">No rooms in this project yet.</p>';
     return '' +
       '<div class="plan-tagger" data-tagger-for="' + id + '">' +
+        (useSugg ? '<p class="plan-tagger-hint">Pre-filled with suggested rooms — check them, then Save.</p>' : '') +
         '<label class="plan-tagger-k" for="plan-kind-' + id + '">Type of drawing</label>' +
         '<select id="plan-kind-' + id + '" data-tagger-kind>' + kindOpts + '</select>' +
         '<label class="plan-tagger-k">Rooms it shows</label>' +
@@ -13224,6 +13489,7 @@
     var wrap = document.createElement('div');
     wrap.innerHTML = planCardHtml(id, plansCache[id]);
     el.parentNode.replaceChild(wrap.firstChild, el);
+    updatePlansFilterCounts();
   }
 
   // Returns true when the click belonged to the room tagger.
@@ -13237,6 +13503,13 @@
       openPlanTaggerId = (prev === oid) ? null : oid;
       if (prev && prev !== oid) refreshPlanCard(prev);
       refreshPlanCard(oid);
+      return true;
+    }
+    var accept = e.target.closest('[data-plan-accept]');
+    if (accept){
+      var aid = accept.getAttribute('data-plan-accept');
+      var ap = plansCache[aid];
+      if (ap && canWrite) savePlanTags(aid, (ap.suggestedRooms || []).slice(), ap.kind || ap.suggestedKind || '');
       return true;
     }
     var cancel = e.target.closest('[data-tagger-cancel]');
@@ -13255,6 +13528,13 @@
         .map(function(cb){ return cb.value; });
       var kindSel = panel.querySelector('[data-tagger-kind]');
       var kind = kindSel ? kindSel.value : '';
+      savePlanTags(id, rooms, kind);
+      return true;
+    }
+    return !!e.target.closest('.plan-tagger');
+  }
+
+  function savePlanTags(id, rooms, kind){
       var before = plansCache[id];
       var after = {};
       for (var k in before) if (before.hasOwnProperty(k)) after[k] = before[k];
@@ -13270,9 +13550,6 @@
         refreshVisibleRoomDrawings();
         setPlansStatus("Couldn't save the room tags — try again.", true);
       });
-      return true;
-    }
-    return !!e.target.closest('.plan-tagger');
   }
 
   function tradeLabelForSlug(slug){
@@ -13281,15 +13558,17 @@
   }
 
   function drawingTileHtml(d){
+    var isDbx = d.type === 'dropbox';
     var isPdf = d.type === 'application/pdf';
     var isImage = !isPdf && (d.type || '').indexOf('image/') === 0;
-    var thumb = isImage
+    var thumb = isDbx ? '<span>Opens in Dropbox ↗</span>' : (isImage
       ? '<img src="' + escapeHtml(d.url) + '" alt="" loading="lazy">'
-      : (isPdf ? '<span data-drawing-pdfthumb="' + escapeHtml(d.url) + '">PDF</span>' : 'FILE');
+      : (isPdf ? '<span data-drawing-pdfthumb="' + escapeHtml(d.url) + '">PDF</span>' : 'FILE'));
     return '' +
       '<button type="button" class="drawing-tile" data-drawing-url="' + escapeHtml(d.url) + '" data-drawing-name="' + escapeHtml(d.name) + '" data-drawing-type="' + (isPdf ? 'pdf' : (isImage ? 'image' : 'file')) + '">' +
         '<div class="drawing-thumb">' + thumb + '</div>' +
         '<div class="drawing-info">' +
+          (d.isUpdated ? '<span class="drawing-updated">Updated</span>' : '') +
           '<span class="drawing-kind">' + escapeHtml(d.kind) + '</span>' +
           '<span class="drawing-name" title="' + escapeHtml(d.name) + '">' + escapeHtml(d.name) + '</span>' +
         '</div>' +
@@ -13311,12 +13590,14 @@
     if (key){
       Object.keys(plansCache).forEach(function(id){
         var p = plansCache[id] || {};
+        if (p.replacedBy) return;
         if (!Array.isArray(p.rooms) || p.rooms.indexOf(key) === -1) return;
         drawings.push({
           name: p.name || 'Untitled file',
-          type: p.contentType || '',
+          type: p.source === 'dropbox' ? 'dropbox' : (p.contentType || ''),
           url: p.url || ('/_blob/' + encodeURIComponent(p.fileId)),
           kind: drawingKindLabel(p.kind) || 'Plan',
+          changedAt: p.changedAt || '',
           order: 0
         });
       });
@@ -13340,6 +13621,11 @@
     var seenUrl = {};
     drawings = drawings.filter(function(d){ if (seenUrl[d.url]) return false; seenUrl[d.url] = true; return true; });
     drawings.sort(function(a, b){ return (a.order - b.order) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name); });
+    var seenKey = 'roomDrawingsSeen:' + currentProjectId + ':' + key;
+    var seenAt = '';
+    try { seenAt = window.localStorage.getItem(seenKey) || ''; } catch(e){}
+    drawings.forEach(function(d){ d.isUpdated = !!(seenAt && d.changedAt && d.changedAt > seenAt); });
+    try { window.localStorage.setItem(seenKey, new Date().toISOString()); } catch(e){}
 
     var head = '<div class="room-drawings-head"><span class="specsheet-label">Drawings for this room</span>' +
       (drawings.length ? '<span class="room-drawings-count">' + drawings.length + (drawings.length === 1 ? ' drawing' : ' drawings') +
@@ -15855,6 +16141,7 @@
     wireInboxRemove();
     wirePlansDrop();
     wirePlansRemove();
+    wirePlansFilter();
     wireMinutesDrop();
     wireMinutesRemove();
     wireMinutesChecklist();
