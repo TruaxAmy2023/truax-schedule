@@ -11022,7 +11022,6 @@
   [data-field-view="true"] .field-view-banner{display:block;}
   [data-field-view="true"] .readonly-banner,
   [data-field-view="true"] .client-view-link,
-  [data-field-view="true"] .ask-btn,
   [data-field-view="true"] .inbox-link,
   [data-field-view="true"] .trade-panel[data-trade="inbox"],
   [data-field-view="true"] .followup-link,
@@ -15689,15 +15688,81 @@
   // phase tags included, whether that data was baked in at build time or
   // added live since. Read-only viewers can use this too; it never writes.
 
+  // The button only appears once the AI backend reports it's set up (its
+  // Anthropic API key is in place) -- until then it stays hidden rather
+  // than showing a feature that can't answer. The check is free: an empty
+  // request is turned away before anything is sent to the AI.
+  var askReady = null;
+  function checkAskReady(){
+    if (askReady) return askReady;
+    askReady = fetch(SAMPLE_URL_FOR_CHECK, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({prompt: ''})
+    }).then(function(r){ return r.json(); }).then(function(d){
+      return !(d && d.code === 'missing_key');
+    }, function(){ return false; });
+    return askReady;
+  }
+  var SAMPLE_URL_FOR_CHECK = 'https://iaxrqkoitrwurfxrxkfm.supabase.co/functions/v1/sample';
+
   function wireAskToolbarButton(){
-    // Temporarily disabled: the AI question feature needs an Anthropic API
-    // key configured on the backend before it can answer anything. Hiding
-    // the button instead of wiring it up avoids showing a broken feature.
+    watchFieldPrices();
     var btn = document.getElementById('ask-question-btn');
-    if (btn){
-      btn.hidden = true;
-      return;
+    var modal = document.getElementById('ask-modal');
+    if (!btn || !modal) return;
+    btn.hidden = true;
+    checkAskReady().then(function(ok){
+      if (!ok) return;
+      btn.hidden = false;
+      if (btn.__askWired) return;
+      btn.__askWired = true;
+      btn.addEventListener('click', function(){
+        modal.hidden = false;
+        var input = document.getElementById('ask-input');
+        if (input) setTimeout(function(){ input.focus(); }, 30);
+      });
+    });
+  }
+
+  function isFieldView(){
+    return document.documentElement.getAttribute('data-field-view') === 'true';
+  }
+
+  // Field view: dollar amounts also live inside some item descriptions and
+  // notes (e.g. "x13 ($2,251.60)", "balance due $9,701.86"), so mask them
+  // wherever they appear on screen, not just in the price block.
+  var PRICE_RE = /(?:US)?\$\s?\d[\d,]*(?:\.\d+)?/g;
+  function maskPriceText(t){ return String(t).replace(PRICE_RE, '[price hidden]'); }
+  function isNoPriceView(){
+    var d = document.documentElement;
+    return d.getAttribute('data-field-view') === 'true' || d.getAttribute('data-client-view') === 'true';
+  }
+  function maskPricesIn(root){
+    if (!isNoPriceView() || !root) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var n, hits = [];
+    while ((n = walker.nextNode())){
+      PRICE_RE.lastIndex = 0;
+      if (PRICE_RE.test(n.nodeValue)) hits.push(n);
     }
+    hits.forEach(function(node){ node.nodeValue = maskPriceText(node.nodeValue); });
+    Array.prototype.forEach.call(root.querySelectorAll ? root.querySelectorAll('textarea, input[type="text"]') : [], function(el){
+      PRICE_RE.lastIndex = 0;
+      if (el.value && PRICE_RE.test(el.value)) el.value = maskPriceText(el.value);
+    });
+  }
+  var priceMaskTimer = null;
+  function watchFieldPrices(){
+    if (!isNoPriceView() || watchFieldPrices.on) return;
+    watchFieldPrices.on = true;
+    var schedule = function(){
+      if (priceMaskTimer) return;
+      priceMaskTimer = setTimeout(function(){ priceMaskTimer = null; maskPricesIn(document.body); }, 50);
+    };
+    new MutationObserver(schedule).observe(document.body, {childList: true, subtree: true, characterData: true});
+    schedule();
+    setInterval(schedule, 2000); // notes boxes get their text set as values, which observers don't see
   }
 
   // Scrapes the CURRENTLY MOUNTED project's DOM rather than any one JS cache
@@ -15718,11 +15783,15 @@
       var v = specs[i].querySelector('.spec-v');
       if (k && v){
         var vt = v.textContent.trim();
+        if (noPricing && /\$\s?\d/.test(vt)) continue;
         if (vt && vt !== '—') specParts.push(k.textContent.trim() + ': ' + vt);
       }
     }
+    var noPricing = isFieldView();
     var priceEl = card.querySelector('.price-amt');
     var price = priceEl ? priceEl.textContent.trim() : 'pricing pending';
+    var qtyEl = card.querySelector('.price-qty');
+    var qty = qtyEl ? qtyEl.textContent.trim() : '';
     var statusBtn = card.querySelector('.status-opt.active');
     var status = statusBtn ? statusBtn.textContent.trim() : 'Waiting';
     var notesEl = card.querySelector('.notes-input');
@@ -15732,8 +15801,14 @@
     if (brand && brand.textContent.trim()) line += ' (brand: ' + brand.textContent.trim() + ')';
     if (dealer) line += ' via ' + dealer;
     if (specParts.length) line += ' [' + specParts.join(', ') + ']';
-    line += ' — price: ' + price + ', status: ' + status;
+    if (noPricing){
+      line += ' — ' + (qty ? qty + ', ' : '') + 'status: ' + status;
+      if (notes) notes = notes.replace(/\$\s?[\d,]+(\.\d+)?/g, '[amount hidden]');
+    } else {
+      line += ' — price: ' + price + ', status: ' + status;
+    }
     if (notes) line += ', notes: "' + notes.replace(/"/g, "'") + '"';
+    if (noPricing) line = maskPriceText(line);
     return line;
   }
 
@@ -15790,11 +15865,17 @@
     var projectTitleEl = document.getElementById('project-title-h1');
     var projectName = projectTitleEl ? projectTitleEl.textContent.trim() : 'this project';
     var context = buildScheduleContextText();
-    var prompt =
-      'You are answering a question about a home construction/renovation fixture & finish schedule for "' + projectName + '". ' +
-      'Answer using ONLY the schedule data below -- if the answer truly is not in it, say plainly that it is not in the schedule yet. ' +
-      'Be concise (1-4 sentences), use dollar amounts and room/trade names from the data, and do not invent details.\n\n' +
-      'SCHEDULE DATA:\n' + context + '\n\nQUESTION: ' + question;
+    var prompt = isFieldView()
+      ? ('You are answering a question from a member of the field crew about a home construction/renovation fixture & finish schedule for "' + projectName + '". ' +
+         'Answer using ONLY the schedule data below -- if the answer truly is not in it, say plainly that it is not in the schedule yet. ' +
+         'Be concise (1-4 sentences), use room/trade names, models, finishes, quantities and delivery status from the data, and do not invent details. ' +
+         'This view has NO pricing: never state, estimate, compare or hint at any price, cost, total, budget or amount spent. ' +
+         'If asked about money, reply only that pricing is not available in the field view and they should ask the office.\n\n' +
+         'SCHEDULE DATA:\n' + context + '\n\nQUESTION: ' + question)
+      : ('You are answering a question about a home construction/renovation fixture & finish schedule for "' + projectName + '". ' +
+         'Answer using ONLY the schedule data below -- if the answer truly is not in it, say plainly that it is not in the schedule yet. ' +
+         'Be concise (1-4 sentences), use dollar amounts and room/trade names from the data, and do not invent details.\n\n' +
+         'SCHEDULE DATA:\n' + context + '\n\nQUESTION: ' + question);
     sampleApi(prompt, {modelTier: 'quick'}).then(function(res){
       setAskBusy(false);
       showAskAnswer((res && res.text) ? res.text : "I couldn't come up with an answer for that.", null);
@@ -15811,6 +15892,13 @@
   // The ask modal itself lives outside #project-root and is never destroyed,
   // so its form and example chips are wired exactly once.
   function wireAskModalOnce(){
+    if (isFieldView()){
+      Array.prototype.forEach.call(document.querySelectorAll('#ask-examples .ask-example-chip'), function(chip){
+        if (/spent|cost|price|\$/i.test(chip.textContent)) chip.textContent = 'What finish is the Her Bathroom faucet?';
+      });
+      var disc = document.querySelector('#ask-modal .ask-disclaimer');
+      if (disc) disc.textContent = "Answered by Claude from this schedule. Pricing isn't included in the field view.";
+    }
     var form = document.getElementById('ask-form');
     var input = document.getElementById('ask-input');
     if (form){
