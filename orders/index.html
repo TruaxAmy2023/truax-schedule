@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Order Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f4f0; --card:#fff; --ink:#1c1c1a; --muted:#6b6a64; --line:#e4e2db;
+    --accent:#2f5d50; --accent-soft:#e3eeea; --warn:#b45309; --warn-soft:#fbeedd;
+    --blue:#3b5bab; --blue-soft:#e4eafa; --green:#2e7d4f; --green-soft:#e2f2e8; --danger:#b42318; --danger-soft:#fde8e6;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
+  button,input,select,textarea{font:inherit;color:inherit}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+  .top{display:flex;align-items:center;gap:10px;padding:14px 0 10px;flex-wrap:wrap}
+  h1{font-size:20px;margin:0;font-weight:700;letter-spacing:-.01em;flex:1}
+  .who{font-size:13px;color:var(--muted)} .who button{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-weight:600}
+  .tabs{display:flex;gap:4px;padding-bottom:10px;overflow-x:auto}
+  .tab{border:0;background:transparent;padding:7px 14px;border-radius:999px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap}
+  .tab.on{background:var(--ink);color:#fff}
+  .tab .n{display:inline-block;margin-left:6px;background:var(--warn-soft);color:var(--warn);border-radius:999px;padding:0 7px;font-size:12px;font-weight:700}
+  .tab.on .n{background:#fff;color:var(--ink)}
+  .btn{border:1px solid var(--line);background:var(--card);padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:500;white-space:nowrap}
+  .btn:hover{border-color:#cfccc2}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn.danger{color:var(--danger)}
+  .btn.sm{padding:5px 10px;font-size:13px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  input,select,textarea{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 12px;outline:none;width:100%}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;padding:14px 0 6px}
+  .filters input[type=search]{flex:1;min-width:200px}
+  .filters select{width:auto;max-width:240px}
+  .stats{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px;padding:2px 2px 6px}
+  .stats b{color:var(--ink)}
+  .group-h{display:flex;align-items:center;gap:8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;margin:20px 2px 8px}
+  .group-h span{flex:1} .group-h em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:500}
+  .row{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:6px 14px}
+  .row.unsorted{border-left:4px solid var(--warn)}
+  .desc{font-weight:600}
+  .meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:13px;align-items:center}
+  .meta a{color:var(--accent)}
+  .amt{text-align:right;font-weight:600;white-space:nowrap}
+  .amt small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  .pickers{grid-column:1 / -1;display:grid;grid-template-columns:1.1fr 1.3fr .8fr;gap:6px}
+  .pickers select{padding:6px 8px;font-size:13.5px}
+  .pickers select.guess{border-style:dashed;border-color:var(--warn)}
+  .chip{display:inline-block;background:var(--accent-soft);color:var(--accent);padding:2px 9px;border-radius:999px;font-weight:500;font-size:12px}
+  .st{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+  .st-Quoted,.st-Pending{background:#eee;color:#555}
+  .st-Ordered{background:var(--blue-soft);color:var(--blue)}
+  .st-Backordered{background:var(--danger-soft);color:var(--danger)}
+  .st-Shipped{background:var(--warn-soft);color:var(--warn)}
+  .st-Delivered,.st-In-closet,.st-Installed{background:var(--green-soft);color:var(--green)}
+  .st-Cancelled,.st-Returned{background:#eee;color:#888;text-decoration:line-through}
+  .order{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:8px;cursor:pointer}
+  .order:hover{border-color:#cfccc2}
+  .order-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .order-top .v{font-weight:700;flex:1}
+  .order .lines{color:var(--muted);font-size:13px;margin-top:4px}
+  .empty-state{text-align:center;color:var(--muted);padding:48px 16px}
+  .empty-state b{display:block;color:var(--ink);font-size:16px;margin-bottom:6px}
+  .notice{background:#fff8e6;border:1px solid #f1dfa8;color:#7a5a00;padding:10px 14px;border-radius:10px;margin:14px 0;font-size:14px}
+  .banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--warn-soft);color:var(--warn);padding:10px 14px;border-radius:10px;margin-top:14px;font-weight:500;font-size:14px;flex-wrap:wrap}
+  .drop{border:2px dashed #cfccc2;border-radius:14px;padding:32px 16px;text-align:center;background:var(--card);margin:14px 0;cursor:pointer}
+  .drop.over{border-color:var(--accent);background:var(--accent-soft)}
+  .drop b{display:block;font-size:16px;margin-bottom:4px}
+  .drop span{color:var(--muted);font-size:13.5px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0}
+  .card h3{margin:0 0 10px;font-size:15px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .field{margin-bottom:10px}
+  .field label{display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;color:var(--muted)}
+  .hint{font-size:12px;color:var(--muted);margin-top:4px}
+  table.items{width:100%;border-collapse:collapse;font-size:13.5px}
+  table.items th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:6px 4px;border-bottom:1px solid var(--line)}
+  table.items td{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.items input,table.items select{padding:6px 7px;font-size:13.5px}
+  table.items .n{width:64px} table.items .m{width:96px}
+  table.items td:first-child{min-width:240px;width:34%}
+  .xbtn{border:0;background:none;color:var(--muted);cursor:pointer;font-size:18px;padding:4px 6px}
+  .proj-row{display:grid;grid-template-columns:auto 1.4fr 2fr;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .proj-row input[type=checkbox]{width:auto}
+  .proj-row input{padding:6px 8px;font-size:13.5px}
+  .trade-row{display:grid;grid-template-columns:200px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .trade-row input{padding:6px 8px;font-size:13px}
+  .login{max-width:380px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .login h1{margin-bottom:4px}
+  .sub{color:var(--muted);font-size:13.5px;margin-bottom:14px}
+  .scrim{position:fixed;inset:0;background:rgba(20,20,18,.4);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+  @media(min-width:700px){.scrim{align-items:center}}
+  .modal{background:var(--card);width:100%;max-width:860px;border-radius:16px 16px 0 0;padding:20px;max-height:92vh;overflow:auto}
+  @media(min-width:700px){.modal{border-radius:16px}}
+  .modal h2{margin:0 0 4px;font-size:18px}
+  .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .modal-actions .left{margin-right:auto}
+  .err{color:var(--danger);font-size:13px;margin-top:6px;min-height:1em}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  .src{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+  @media(max-width:640px){ .pickers{grid-template-columns:1fr} .grid4{grid-template-columns:1fr 1fr} .proj-row{grid-template-columns:auto 1fr} .proj-row input.al{grid-column:1 / -1} .trade-row{grid-template-columns:1fr} table.items .hide-sm{display:none} }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== config ===== */
+const SB_URL = 'https://iaxrqkoitrwurfxrxkfm.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlheHJxa29pdHJ3dXJmeHJ4a2ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNDkzNzMsImV4cCI6MjEwODYyNTM3M30.QeiKV7gdU-YKnRkKY_lFsjVKxIW78K9S9l5uKeRJgX4';
+const POLL_MS = 30000;
+const STATUSES = ['Quoted','Ordered','Backordered','Shipped','Delivered','In closet','Installed','Returned','Cancelled'];
+const OPEN_STATUSES = ['Quoted','Ordered','Backordered','Shipped'];
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ===== state ===== */
+const store = {
+  get(k){ try{ return localStorage.getItem('orders.'+k) ?? localStorage.getItem('closet.'+k); }catch(_){ return null; } },
+  set(k,v){ try{ localStorage.setItem('orders.'+k, v); }catch(_){} },
+  del(k){ try{ localStorage.removeItem('orders.'+k); localStorage.removeItem('closet.'+k); }catch(_){} }
+};
+const S = {
+  pass: store.get('pass') || '', me: store.get('name') || '',
+  trades:[], projects:[], orders:[], items:[], loaded:false, status:'ok',
+  tab:'items', q:'', fProj:'', fTrade:'', fStatus:'open', group:'project', showAllProj:false, projQ:''
+};
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = v => String(v ?? '').trim().toLowerCase();
+const money = n => (n===null||n===undefined||n==='') ? '' : '$'+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const stCls = s => 'st st-'+String(s||'').replace(/\s+/g,'-');
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2600); }
+function fmtDate(d){ if(!d) return ''; const x=new Date(d+'T12:00:00'); return x.toLocaleDateString([], {month:'short', day:'numeric', year: x.getFullYear()===new Date().getFullYear()?undefined:'numeric'}); }
+
+/* ===== api ===== */
+async function rpc(fn, args){
+  let res;
+  try{
+    res = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method:'POST',
+      headers:{'Content-Type':'application/json', apikey:SB_KEY, Authorization:'Bearer '+SB_KEY}, body: JSON.stringify(args) });
+  }catch(_){ const e=new Error('Can’t reach the server. Check your connection.'); e.offline=true; throw e; }
+  const text = await res.text(); let body=null; try{ body = text ? JSON.parse(text) : null; }catch(_){ body=text; }
+  if(!res.ok){ const msg=(body&&body.message)||'Something went wrong.'; const e=new Error(msg==='bad_passcode'?'Wrong passcode.':msg); if(msg==='bad_passcode') e.badPass=true; throw e; }
+  return body;
+}
+async function refresh(){
+  if(!S.pass) return;
+  try{
+    const st = await rpc('ord_state', {p_pass:S.pass});
+    S.trades=st.trades||[]; S.projects=st.projects||[]; S.orders=st.orders||[]; S.items=st.items||[];
+    S.loaded=true; S.status='ok';
+  }catch(e){ if(e.badPass){ logout('The passcode has changed. Enter the new one.'); return; } S.status='offline'; }
+  render();
+}
+let pollT=null;
+function startPolling(){ clearInterval(pollT); pollT=setInterval(()=>{ if(!document.hidden && !document.querySelector('.scrim') && S.tab!=='add') refresh(); }, POLL_MS); }
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && S.pass && !document.querySelector('.scrim')) refresh(); });
+
+/* ===== lookups ===== */
+const tradeBy = c => S.trades.find(t=>t.code===c);
+const projBy = id => S.projects.find(p=>p.id===id);
+const orderBy = id => S.orders.find(o=>o.id===id);
+const tradeName = c => { const t=tradeBy(c); return t ? `${t.code} ${t.name}` : ''; };
+const itemProject = i => i.project_id || (orderBy(i.order_id)||{}).project_id || null;
+const itemStatus = i => i.status || (orderBy(i.order_id)||{}).status || 'Ordered';
+function projOptions(sel, opts={}){
+  const act=S.projects.filter(p=>p.active||p.id===sel), rest=S.projects.filter(p=>!p.active&&p.id!==sel);
+  return `<option value="">${opts.blank||'— Project —'}</option><optgroup label="Active">${act.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('')}</optgroup>`+
+    (opts.all!==false?`<optgroup label="Other projects">${rest.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</optgroup>`:'');
+}
+function tradeOptions(sel, blank){ return `<option value="">${blank||'— Trade —'}</option>`+S.trades.map(t=>`<option value="${t.code}" ${t.code===sel?'selected':''}>${esc(t.code+' '+t.name)}</option>`).join(''); }
+function statusOptions(sel, blank){ return (blank?`<option value="">${blank}</option>`:'')+STATUSES.map(s=>`<option ${s===sel?'selected':''}>${s}</option>`).join(''); }
+
+/* ===== auto-sorting ===== */
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function hasWord(text, kw){ return new RegExp('(^|[^a-z0-9])'+reEsc(kw)+'(s|es)?($|[^a-z0-9])','i').test(text); }
+function guessTrade(text){
+  const t=norm(text); if(!t) return {code:null,score:0};
+  let best={code:null,score:0};
+  for(const tr of S.trades){
+    let s=0; for(const kw of (tr.keywords||[])){ if(kw && hasWord(t,kw)) s+= 1 + kw.split(/\s+/).length; }
+    if(s>best.score) best={code:tr.code,score:s};
+  }
+  return best;
+}
+const GENERIC=new Set(['truax','shop','overhead','ranch','office','the','house','davis','smith','hamilton','jones','green','west','holt','miller','allen','carr','frank','light','king','lake','real','rose','gates','ha']);
+function projKeys(p){
+  const keys=[];
+  (p.aliases||[]).forEach(a=>a&&keys.push({k:norm(a),w:10}));
+  const addr=norm(p.address).replace(/\(.*?\)/g,'').replace(/#.*$/,'').trim();
+  const m=addr.match(/^(\d+)\s+([a-z][a-z.]*)(?:\s+([a-z][a-z.]*))?/);
+  if(m){ keys.push({k:m[1]+' '+m[2],w:9}); }
+  else if(addr.length>4) keys.push({k:addr,w:6});
+  const unit=norm(p.address).match(/#\s?(\d{3,4})/); if(unit) keys.push({k:'#'+unit[1],w:4},{k:'unit '+unit[1],w:4});
+  const last=norm(p.client).split(/[,(]/)[0].trim();
+  if(last.length>2) keys.push({k:last,w:GENERIC.has(last)?2:5});
+  return keys;
+}
+function guessProject(text){
+  const t=' '+norm(text).replace(/\s+/g,' ')+' '; if(t.trim().length<2) return {id:null,score:0};
+  let best={id:null,score:0};
+  for(const p of S.projects){
+    let s=0; for(const {k,w} of projKeys(p)){ if(k && hasWord(t,k)) s+=w; }
+    if(!s) continue;
+    if(p.active) s+=1.5;
+    if(s>best.score) best={id:p.id,score:s};
+  }
+  return best.score>=5 ? best : {id:null,score:best.score};
+}
+
+/* ===== login ===== */
+function renderLogin(msg){
+  $('#app').innerHTML = `
+    <div class="wrap"><form class="login" id="lf">
+      <h1>Order Tracker</h1>
+      <div class="sub">Same passcode as the storage closet. Your name goes on everything you add.</div>
+      <div class="field"><label>Passcode</label><input name="pass" type="password" autocomplete="current-password" required value="${esc(S.pass)}"></div>
+      <div class="field"><label>Your name</label><input name="name" autocomplete="name" required maxlength="60" value="${esc(S.me)}"></div>
+      <div class="err" id="err">${esc(msg||'')}</div>
+      <div class="modal-actions"><button class="btn primary" type="submit" style="width:100%">Open orders</button></div>
+    </form></div>`;
+  $('#lf').addEventListener('submit', async e=>{
+    e.preventDefault(); const fd=new FormData(e.target);
+    const pass=String(fd.get('pass')).trim(), name=String(fd.get('name')).trim();
+    const b=e.target.querySelector('button'); b.disabled=true; $('#err').textContent='';
+    try{ S.pass=pass; await rpc('ord_state',{p_pass:pass}); S.me=name; store.set('pass',pass); store.set('name',name); renderShell(); await refresh(); startPolling(); }
+    catch(ex){ S.pass=''; $('#err').textContent=ex.message; b.disabled=false; }
+  });
+}
+function logout(msg){ S.pass=''; store.del('pass'); clearInterval(pollT); renderLogin(msg); }
+
+/* ===== shell ===== */
+function renderShell(){
+  $('#app').innerHTML = `
+    <header><div class="wrap">
+      <div class="top"><h1>Order Tracker</h1>
+        <span class="who">${esc(S.me)} · <button id="out">sign out</button></span>
+        <button class="btn primary" id="addBtn">+ Add order</button></div>
+      <div class="tabs" id="tabs"></div>
+    </div></header>
+    <main class="wrap"><div id="notice"></div><div id="view"></div></main>`;
+  $('#addBtn').addEventListener('click', ()=>{ S.tab='add'; S.draft=null; render(); });
+  $('#out').addEventListener('click', ()=>logout());
+}
+function unsortedItems(){ return S.items.filter(i=>!i.trade_code || !itemProject(i)); }
+function render(){
+  if(!S.pass){ renderLogin(); return; }
+  if(!$('#view')) renderShell();
+  const un=unsortedItems().length;
+  $('#tabs').innerHTML=[['items','Items'],['orders','Orders'],['sort','Needs sorting',un],['add','Add order'],['settings','Projects & trades']]
+    .map(([k,l,n])=>`<button class="tab ${S.tab===k?'on':''}" data-tab="${k}">${l}${n?`<span class="n">${n}</span>`:''}</button>`).join('');
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{ S.tab=t.dataset.tab; render(); });
+  $('#notice').innerHTML = S.status==='offline' ? '<div class="notice">Can’t reach the server. Showing the last data loaded.</div>' : '';
+  if(!S.loaded){ $('#view').innerHTML='<div class="empty-state">Loading…</div>'; return; }
+  ({items:renderItems, sort:renderSort, orders:renderOrders, add:renderAdd, settings:renderSettings})[S.tab]();
+}
+
+/* ===== items view ===== */
+function filteredItems(){
+  const q=norm(S.q);
+  return S.items.filter(i=>{
+    const o=orderBy(i.order_id)||{}; const st=itemStatus(i);
+    if(S.fProj==='__none__' ? itemProject(i) : (S.fProj && itemProject(i)!==S.fProj)) return false;
+    if(S.fTrade==='__none__' ? i.trade_code : (S.fTrade && i.trade_code!==S.fTrade)) return false;
+    if(S.fStatus==='open' && !OPEN_STATUSES.includes(st)) return false;
+    if(S.fStatus && S.fStatus!=='open' && st!==S.fStatus) return false;
+    if(q && ![i.description,i.sku,o.vendor,o.order_no,o.tracking,(projBy(itemProject(i))||{}).name,tradeName(i.trade_code)].some(f=>norm(f).includes(q))) return false;
+    return true;
+  });
+}
+function itemRow(i){
+  const o=orderBy(i.order_id)||{}; const pid=itemProject(i); const st=itemStatus(i);
+  const unsorted=!i.trade_code||!pid;
+  return `<div class="row ${unsorted?'unsorted':''}">
+    <div><div class="desc">${esc(i.description||'(no description)')}</div>
+      <div class="meta"><span>${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>${o.order_date?`<span>${fmtDate(o.order_date)}</span>`:''}
+      ${i.sku?`<span>SKU ${esc(i.sku)}</span>`:''}<span class="${stCls(st)}">${esc(st)}</span>
+      ${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}<button class="btn ghost sm" data-open="${o.id}">Open order</button></div></div>
+    <div class="amt">${money(i.amount)}${i.qty?`<small>Qty ${+i.qty}</small>`:''}</div>
+    <div class="pickers">
+      <select data-item="${i.id}" data-f="trade_code" class="${i.trade_code?'':'guess'}">${tradeOptions(i.trade_code,'⚠ Pick a trade')}</select>
+      <select data-item="${i.id}" data-f="project_id" class="${pid?'':'guess'}">${projOptions(pid,{blank:'⚠ Pick a project'})}</select>
+      <select data-item="${i.id}" data-f="status">${statusOptions(i.status,'Status: same as order ('+(o.status||'Ordered')+')')}</select>
+    </div></div>`;
+}
+function wireRows(root){
+  root.querySelectorAll('select[data-item]').forEach(s=>s.addEventListener('change', async ()=>{
+    const it=S.items.find(x=>x.id===s.dataset.item); const f=s.dataset.f; const v=s.value;
+    try{ await rpc('ord_set_item',{p_pass:S.pass,p_item:it.id,p_field:f,p_value:v}); it[f]=v||null; toast('Saved'); if(S.tab==='sort') render(); else { s.classList.toggle('guess',!v); const row=s.closest('.row'); if(row) row.classList.toggle('unsorted', !it.trade_code||!itemProject(it)); const n=unsortedItems().length, t=$('#tabs .tab[data-tab=sort]'); if(t) t.innerHTML='Needs sorting'+(n?`<span class="n">${n}</span>`:''); } }
+    catch(e){ toast(e.message); }
+  }));
+  root.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openOrder(b.dataset.open)));
+}
+function renderItems(){
+  const list=filteredItems();
+  const total=list.reduce((a,i)=>a+(Number(i.amount)||0),0);
+  const groups=new Map();
+  const keyOf=i=> S.group==='trade' ? (i.trade_code||'') : S.group==='vendor' ? ((orderBy(i.order_id)||{}).vendor||'') : S.group==='status' ? itemStatus(i) : (itemProject(i)||'');
+  const label=k=> S.group==='trade' ? (k?tradeName(k):'No trade yet') : S.group==='project' ? (k?(projBy(k)||{}).name:'No project yet') : (k||'Unknown');
+  list.forEach(i=>{ const k=keyOf(i); if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(i); });
+  const keys=[...groups.keys()].sort((a,b)=> (a===''?1:0)-(b===''?1:0) || (S.group==='trade' ? ((tradeBy(a)||{}).sort||0)-((tradeBy(b)||{}).sort||0) : String(label(a)).localeCompare(String(label(b)))));
+  const un=unsortedItems().length;
+  $('#view').innerHTML = `
+    ${un?`<div class="banner"><span>${un} item${un===1?' needs':'s need'} a trade or project.</span><button class="btn sm" id="goSort">Sort them</button></div>`:''}
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search item, vendor, PO #, tracking…" value="${esc(S.q)}">
+      <select id="fProj"><option value="">All projects</option><option value="__none__" ${S.fProj==='__none__'?'selected':''}>⚠ No project</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
+      <select id="fTrade"><option value="">All trades</option><option value="__none__" ${S.fTrade==='__none__'?'selected':''}>⚠ No trade</option>${tradeOptions(S.fTrade).replace(/^<option value="">— Trade —<\/option>/,'')}</select>
+      <select id="fStatus"><option value="open" ${S.fStatus==='open'?'selected':''}>Open (not delivered)</option><option value="" ${S.fStatus===''?'selected':''}>Any status</option>${STATUSES.map(s=>`<option ${s===S.fStatus?'selected':''}>${s}</option>`).join('')}</select>
+      <select id="grp">${[['project','Group by project'],['trade','Group by trade'],['vendor','Group by vendor'],['status','Group by status']].map(([v,l])=>`<option value="${v}" ${S.group===v?'selected':''}>${l}</option>`).join('')}</select>
+      <button class="btn" id="csv">Export CSV</button>
+    </div>
+    <div class="stats"><span><b>${list.length}</b> item${list.length===1?'':'s'}</span><span><b>${money(total)}</b> total</span></div>
+    <div id="groups">${list.length? keys.map(k=>{ const g=groups.get(k); const sum=g.reduce((a,i)=>a+(Number(i.amount)||0),0);
+      return `<div class="group-h"><span>${esc(label(k))}</span><em>${g.length} · ${money(sum)}</em></div>${g.map(itemRow).join('')}`; }).join('')
+      : `<div class="empty-state"><b>No items match</b>${S.items.length?'Try a different filter.':'Add your first order with the + Add order button.'}</div>`}</div>`;
+  const q=$('#q'); q.addEventListener('input',()=>{ S.q=q.value; clearTimeout(q._t); q._t=setTimeout(()=>{ const p=q.selectionStart; renderItems(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); },250); });
+  [['fProj','fProj'],['fTrade','fTrade'],['fStatus','fStatus'],['grp','group']].forEach(([id,k])=>$('#'+id).addEventListener('change',e=>{ S[k]=e.target.value; renderItems(); }));
+  $('#csv').addEventListener('click',()=>exportCsv(list));
+  const gs=$('#goSort'); if(gs) gs.onclick=()=>{ S.tab='sort'; render(); };
+  wireRows($('#view'));
+}
+function renderSort(){
+  const list=unsortedItems();
+  $('#view').innerHTML = `<div class="card" style="margin-top:14px"><h3>Needs sorting</h3><div class="sub" style="margin:0">These items are missing a trade or a project. Pick one and it saves right away. Use <b>Accept suggestions</b> to take every best guess at once.</div>
+    ${list.length?`<div class="modal-actions" style="justify-content:flex-start"><button class="btn primary" id="acceptAll">Accept suggestions</button></div>`:''}</div>
+    ${list.length? list.map(i=>{ const o=orderBy(i.order_id)||{}; const txt=[i.description,i.sku,o.vendor,o.notes,o.order_no].join(' ');
+      const gt=i.trade_code?null:guessTrade(i.description+' '+i.sku+' '+o.vendor); const gp=itemProject(i)?null:guessProject(txt);
+      return itemRow(i).replace('<div class="pickers">', `<div class="meta" style="grid-column:1/-1">${gt&&gt.code?`Suggested trade: <b>${esc(tradeName(gt.code))}</b>`:''} ${gp&&gp.id?` · Suggested project: <b>${esc(projBy(gp.id).name)}</b>`:''}</div><div class="pickers">`)
+        .replace('data-item="'+i.id+'"', 'data-sugg-t="'+(gt&&gt.code||'')+'" data-sugg-p="'+(gp&&gp.id||'')+'" data-item="'+i.id+'"'); }).join('')
+      : '<div class="empty-state"><b>All sorted</b>Every item has a trade and a project.</div>'}`;
+  wireRows($('#view'));
+  const a=$('#acceptAll'); if(a) a.onclick=async()=>{
+    a.disabled=true; let n=0;
+    for(const i of list){ const o=orderBy(i.order_id)||{};
+      if(!i.trade_code){ const g=guessTrade(i.description+' '+i.sku+' '+o.vendor); if(g.code){ await rpc('ord_set_item',{p_pass:S.pass,p_item:i.id,p_field:'trade_code',p_value:g.code}); n++; } }
+      if(!itemProject(i)){ const g=guessProject([i.description,i.sku,o.vendor,o.notes,o.order_no].join(' ')); if(g.id){ await rpc('ord_set_item',{p_pass:S.pass,p_item:i.id,p_field:'project_id',p_value:g.id}); n++; } }
+    }
+    toast(n?`Applied ${n} suggestion${n===1?'':'s'}`:'No suggestions to apply'); refresh();
+  };
+}
+function exportCsv(list){
+  const rows=[['Project','Trade','Vendor','Order #','Order date','Item','SKU','Qty','Amount','Status','Tracking']];
+  list.forEach(i=>{ const o=orderBy(i.order_id)||{}; rows.push([(projBy(itemProject(i))||{}).name||'',tradeName(i.trade_code),o.vendor,o.order_no,o.order_date||'',i.description,i.sku,i.qty??'',i.amount??'',itemStatus(i),o.tracking]); });
+  const csv=rows.map(r=>r.map(v=>{ const s=String(v??''); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }).join(',')).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='orders-'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
+}
+
+/* ===== orders view ===== */
+function renderOrders(){
+  const q=norm(S.q);
+  let list=S.orders.filter(o=>{
+    if(S.fStatus==='open' && !OPEN_STATUSES.includes(o.status)) return false;
+    if(S.fStatus && S.fStatus!=='open' && o.status!==S.fStatus) return false;
+    if(S.fProj && S.fProj!=='__none__' && o.project_id!==S.fProj && !S.items.some(i=>i.order_id===o.id && i.project_id===S.fProj)) return false;
+    if(q){ const its=S.items.filter(i=>i.order_id===o.id).map(i=>i.description).join(' ');
+      if(![o.vendor,o.order_no,o.tracking,o.notes,its,(projBy(o.project_id)||{}).name].some(f=>norm(f).includes(q))) return false; }
+    return true;
+  });
+  $('#view').innerHTML = `<div class="filters">
+      <input type="search" id="q" placeholder="Search vendor, PO #, tracking, item…" value="${esc(S.q)}">
+      <select id="fProj"><option value="">All projects</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
+      <select id="fStatus"><option value="open" ${S.fStatus==='open'?'selected':''}>Open (not delivered)</option><option value="" ${S.fStatus===''?'selected':''}>Any status</option>${STATUSES.map(s=>`<option ${s===S.fStatus?'selected':''}>${s}</option>`).join('')}</select>
+    </div>
+    <div class="stats"><span><b>${list.length}</b> order${list.length===1?'':'s'}</span></div>
+    ${list.map(o=>{ const its=S.items.filter(i=>i.order_id===o.id); const projs=[...new Set(its.map(itemProject).filter(Boolean))].map(id=>(projBy(id)||{}).name);
+      const tot=o.total ?? its.reduce((a,i)=>a+(Number(i.amount)||0),0);
+      return `<div class="order" data-open="${o.id}"><div class="order-top"><span class="v">${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>
+        <span class="${stCls(o.status)}">${esc(o.status)}</span><b>${money(tot)}</b></div>
+        <div class="meta">${o.order_date?`<span>${fmtDate(o.order_date)}</span>`:''}<span>${projs.length?esc(projs.join(', ')):'⚠ No project'}</span><span>${its.length} item${its.length===1?'':'s'}</span>${o.eta?`<span>ETA ${fmtDate(o.eta)}</span>`:''}${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}<span class="src">${esc(o.source)}</span></div>
+        <div class="lines">${esc(its.slice(0,3).map(i=>i.description).join(' · '))}${its.length>3?' …':''}</div></div>`; }).join('') || '<div class="empty-state"><b>No orders match</b></div>'}`;
+  const qi=$('#q'); qi.addEventListener('input',()=>{ S.q=qi.value; clearTimeout(qi._t); qi._t=setTimeout(()=>{ const p=qi.selectionStart; renderOrders(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); },250); });
+  ['fProj','fStatus'].forEach(id=>$('#'+id).addEventListener('change',e=>{ S[id]=e.target.value; renderOrders(); }));
+  document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openOrder(b.dataset.open)));
+}
+
+/* ===== order editor (shared by add + edit) ===== */
+function blankItem(){ return {description:'',sku:'',qty:'',amount:'',trade_code:'',project_id:''}; }
+function editorHtml(d){
+  return `
+    <div class="grid4">
+      <div class="field"><label>Vendor</label><input id="e_vendor" value="${esc(d.vendor)}"></div>
+      <div class="field"><label>PO / order #</label><input id="e_no" value="${esc(d.order_no)}"></div>
+      <div class="field"><label>Order date</label><input id="e_date" type="date" value="${esc(d.order_date||'')}"></div>
+      <div class="field"><label>Status</label><select id="e_status">${statusOptions(d.status||'Ordered')}</select></div>
+    </div>
+    <div class="grid4">
+      <div class="field" style="grid-column:span 2"><label>Project for the whole order</label><select id="e_proj">${projOptions(d.project_id,{blank:'— Pick a project —'})}</select>${d._pGuess?`<div class="hint">Matched from the text: ${esc(d._pGuess)}</div>`:''}</div>
+      <div class="field"><label>Tracking #</label><input id="e_track" value="${esc(d.tracking)}"></div>
+      <div class="field"><label>Expected</label><input id="e_eta" type="date" value="${esc(d.eta||'')}"></div>
+    </div>
+    <table class="items"><thead><tr><th>Item</th><th class="hide-sm">SKU</th><th class="n">Qty</th><th class="m">Amount</th><th>Trade</th><th>Project (if different)</th><th></th></tr></thead>
+      <tbody id="e_rows">${(d.items||[]).map((it,ix)=>`<tr data-ix="${ix}">
+        <td><input data-k="description" value="${esc(it.description)}"></td>
+        <td class="hide-sm"><input data-k="sku" value="${esc(it.sku)}"></td>
+        <td><input data-k="qty" inputmode="decimal" value="${esc(it.qty??'')}"></td>
+        <td><input data-k="amount" inputmode="decimal" value="${esc(it.amount??'')}"></td>
+        <td><select data-k="trade_code" class="${it.trade_code?'':'guess'}">${tradeOptions(it.trade_code)}</select></td>
+        <td><select data-k="project_id">${projOptions(it.project_id,{blank:'Same as order'})}</select></td>
+        <td><button class="xbtn" data-del="${ix}" title="Remove line">×</button></td></tr>`).join('')}</tbody></table>
+    <div class="modal-actions" style="justify-content:flex-start"><button class="btn sm" id="e_add">+ Add line</button><button class="btn sm" id="e_resort">Re-sort lines by keywords</button></div>
+    <div class="field" style="margin-top:10px"><label>Notes</label><textarea id="e_notes" rows="2">${esc(d.notes)}</textarea></div>
+    ${d.source_url?`<div class="hint">Source: <a href="${esc(d.source_url)}" target="_blank" rel="noopener">open original</a></div>`:''}`;
+}
+function readEditor(d){
+  d.vendor=$('#e_vendor').value; d.order_no=$('#e_no').value; d.order_date=$('#e_date').value; d.status=$('#e_status').value;
+  d.project_id=$('#e_proj').value; d.tracking=$('#e_track').value; d.eta=$('#e_eta').value; d.notes=$('#e_notes').value;
+  document.querySelectorAll('#e_rows tr').forEach(tr=>{ const it=d.items[+tr.dataset.ix]; tr.querySelectorAll('[data-k]').forEach(el=>it[el.dataset.k]=el.value); });
+  return d;
+}
+function wireEditor(d, rerender){
+  $('#e_add').onclick=()=>{ readEditor(d); d.items.push(blankItem()); rerender(); };
+  $('#e_resort').onclick=()=>{ readEditor(d); d.items.forEach(it=>{ const g=guessTrade(it.description+' '+it.sku+' '+d.vendor); if(g.code) it.trade_code=g.code; }); rerender(); toast('Trades re-sorted'); };
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ readEditor(d); d.items.splice(+b.dataset.del,1); rerender(); });
+  document.querySelectorAll('#e_rows [data-k=description]').forEach(inp=>inp.addEventListener('change',()=>{
+    const tr=inp.closest('tr'), sel=tr.querySelector('[data-k=trade_code]'); if(!sel.value){ const g=guessTrade(inp.value+' '+$('#e_vendor').value); if(g.code){ sel.value=g.code; sel.classList.remove('guess'); } }
+  }));
+}
+function cleanNum(v){ if(v===''||v===null||v===undefined) return ''; const n=Number(String(v).replace(/[$,\s]/g,'')); return isFinite(n)?n:''; }
+async function saveDraft(d){
+  const o={...d, items:d.items.filter(it=>String(it.description).trim()||it.amount).map(it=>({...it,qty:cleanNum(it.qty),amount:cleanNum(it.amount)}))};
+  if(!o.vendor.trim() && !o.items.length) throw new Error('Add a vendor or at least one item.');
+  delete o._pGuess; delete o._raw;
+  o.total = o.total ?? (o.items.length ? o.items.reduce((a,i)=>a+(Number(i.amount)||0),0) : '');
+  return rpc('ord_save',{p_pass:S.pass,p_order:o,p_by:S.me});
+}
+function openOrder(id){
+  const o=orderBy(id); if(!o) return;
+  const d={...o, items:S.items.filter(i=>i.order_id===id).sort((a,b)=>a.sort-b.sort).map(i=>({...i}))};
+  const sc=document.createElement('div'); sc.className='scrim';
+  const draw=()=>{ sc.innerHTML=`<div class="modal"><h2>${esc(d.vendor||'Order')}${d.order_no?' · #'+esc(d.order_no):''}</h2>
+    <div class="sub">Added ${d.created_by?'by '+esc(d.created_by)+' ':''}from ${esc(d.source)}</div>${editorHtml(d)}<div class="err" id="e_err"></div>
+    <div class="modal-actions"><button class="btn danger left" id="e_delete">Delete order</button><button class="btn" id="e_cancel">Cancel</button><button class="btn primary" id="e_save">Save</button></div></div>`;
+    wireEditor(d, ()=>{ readEditor(d); draw(); });
+    $('#e_cancel').onclick=()=>sc.remove();
+    $('#e_save').onclick=async e=>{ e.target.disabled=true; try{ readEditor(d); await saveDraft(d); sc.remove(); toast('Saved'); refresh(); }catch(x){ $('#e_err').textContent=x.message; e.target.disabled=false; } };
+    $('#e_delete').onclick=async ()=>{ if(!confirm('Delete this order and all its items? This can’t be undone.')) return; try{ await rpc('ord_delete',{p_pass:S.pass,p_order:id}); sc.remove(); toast('Deleted'); refresh(); }catch(x){ $('#e_err').textContent=x.message; } };
+  };
+  sc.addEventListener('click',e=>{ if(e.target===sc) sc.remove(); });
+  document.body.appendChild(sc); draw();
+}
+
+/* ===== add order: PDF / pasted text / manual ===== */
+function renderAdd(){
+  const d=S.draft;
+  if(!d){
+    $('#view').innerHTML=`
+      <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf,.txt" multiple hidden>
+        <b>Drop a PO, quote or invoice PDF here</b><span>or tap to choose files. The app reads the lines and sorts each one by trade and project. You check them before saving.</span></label>
+      <div class="card"><h3>Or paste the text of an order email</h3>
+        <textarea id="paste" rows="6" placeholder="Paste an order confirmation, quote or PO…"></textarea>
+        <div class="modal-actions" style="justify-content:flex-start"><button class="btn primary" id="readPaste">Read it</button><button class="btn" id="manual">Type it in by hand</button></div></div>
+      <div class="hint">Order emails in amy@truaxinc.com and PO files in each project’s Dropbox “Purchase Orders” folder are added for you every weekday.</div>`;
+    const drop=$('#drop'), file=$('#file');
+    ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{ e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,()=>drop.classList.remove('over')));
+    drop.addEventListener('drop',e=>{ e.preventDefault(); handleFiles([...e.dataTransfer.files]); });
+    file.addEventListener('change',()=>handleFiles([...file.files]));
+    $('#readPaste').onclick=()=>{ const t=$('#paste').value.trim(); if(!t){ toast('Paste some text first'); return; } S.queue=[]; S.draft=parseOrder(t.split(/\r?\n/),'pasted text','paste'); renderAdd(); };
+    $('#manual').onclick=()=>{ S.queue=[]; S.draft={vendor:'',order_no:'',order_date:new Date().toISOString().slice(0,10),status:'Ordered',project_id:'',tracking:'',eta:'',notes:'',source:'manual',items:[blankItem()]}; renderAdd(); };
+    return;
+  }
+  const left=(S.queue||[]).length;
+  $('#view').innerHTML=`<div class="card"><h3>Check this order${d._file?': '+esc(d._file):''}</h3>
+    <div class="sub">Dashed boxes are things the app couldn’t work out. Fix anything that’s off, then save.${left?` ${left} more file${left===1?'':'s'} after this one.`:''}</div>
+    ${editorHtml(d)}<div class="err" id="e_err"></div>
+    <div class="modal-actions"><button class="btn left" id="e_cancel">${left?'Skip this file':'Cancel'}</button><button class="btn primary" id="e_save">Save order</button></div></div>
+    ${d._raw?`<details class="card"><summary>Text the app read from the file</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(d._raw.slice(0,8000))}</pre></details>`:''}`;
+  wireEditor(d, ()=>{ readEditor(d); renderAdd(); });
+  const next=()=>{ S.draft=(S.queue||[]).shift()||null; renderAdd(); };
+  $('#e_cancel').onclick=next;
+  $('#e_save').onclick=async e=>{ e.target.disabled=true; try{ readEditor(d); await saveDraft(d); toast('Order saved'); await refresh(); if(S.queue&&S.queue.length){ next(); } else { S.draft=null; S.tab='orders'; render(); } }catch(x){ $('#e_err').textContent=x.message; e.target.disabled=false; } };
+}
+async function handleFiles(files){
+  if(!files.length) return;
+  $('#view').innerHTML='<div class="empty-state"><b>Reading…</b></div>';
+  const drafts=[];
+  for(const f of files){
+    try{
+      let lines;
+      if(/\.pdf$/i.test(f.name)||f.type==='application/pdf') lines=await pdfLines(f); else lines=(await f.text()).split(/\r?\n/);
+      const d=parseOrder(lines,f.name,'pdf'); d._file=f.name; if(!lines.join('').trim()) d.notes='This PDF has no readable text (it may be a scan). Type the items in.'; drafts.push(d);
+    }catch(e){ toast('Couldn’t read '+f.name); }
+  }
+  S.draft=drafts.shift()||null; S.queue=drafts; renderAdd();
+}
+async function pdfLines(file){
+  if(!window.pdfjsLib) throw new Error('PDF reader didn’t load');
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise; const out=[];
+  for(let p=1;p<=Math.min(pdf.numPages,15);p++){
+    const tc=await (await pdf.getPage(p)).getTextContent();
+    const rows=[]; for(const it of tc.items){ if(!it.str.trim()) continue; const y=it.transform[5], x=it.transform[4];
+      let r=rows.find(r=>Math.abs(r.y-y)<3); if(!r){ r={y,parts:[]}; rows.push(r); } r.parts.push({x,s:it.str}); }
+    rows.sort((a,b)=>b.y-a.y).forEach(r=>{ r.parts.sort((a,b)=>a.x-b.x); let line='', lastX=null;
+      r.parts.forEach(pt=>{ line+= (lastX!==null && pt.x-lastX>12 ? '   ' : (line?' ':'')) + pt.s.trim(); lastX=pt.x+pt.s.length*4.5; }); out.push(line.trim()); });
+  }
+  return out;
+}
+const MONEY=/-?\$?\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})|-?\$\s?\d+(?:\.\d{2})?/g;
+const SKIP=/\b(sub-?total|total|tax|shipping|freight|handling|balance|amount due|paid|payment|deposit|discount|grand|invoice total|order total|remit|terms|page \d)\b/i;
+function parseOrder(lines, name, source){
+  lines=lines.map(l=>l.replace(/\s+$/,'')).filter(l=>l.trim());
+  const text=lines.join('\n');
+  const d={vendor:'',order_no:'',order_date:'',status:'Ordered',project_id:'',tracking:'',eta:'',notes:'',source,items:[],_raw:text};
+  const known=[['ferguson','Ferguson'],['1000bulbs','1000Bulbs'],['amazon','Amazon'],['spj lighting','SPJ Lighting'],['water monopoly','The Water Monopoly'],['alexander marchant','Alexander Marchant'],['beyond flooring','Beyond Flooring'],['floor box outlet','Floor Box Outlet'],['sublime','Sublime'],['lowe','Lowe’s'],['home depot','Home Depot'],['build.com','Build.com'],['ziegler','Ziegler Glass'],['architectural glass','Architectural Glass'],['crawford','Crawford Electric Supply'],['heritage pool','Heritage Pool Supply'],['superior pool','Superior Pool Products']];
+  const lt=text.toLowerCase(); const kv=known.find(([k])=>lt.includes(k)); d.vendor = kv ? kv[1] : (lines.find(l=>/[a-z]{3}/i.test(l) && !/truax|purchase order|invoice|quote|page/i.test(l))||'').slice(0,60);
+  const no=text.match(/\b(?:P\.?O\.?|purchase order|order|invoice|quote|quotation|estimate|sales order)\s*(?:no\.?|number|#|num)?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-]{3,})/i); if(no) d.order_no=no[1];
+  const dt=text.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/); if(dt){ let y=+dt[3]; if(y<100) y+=2000; d.order_date=`${y}-${String(dt[1]).padStart(2,'0')}-${String(dt[2]).padStart(2,'0')}`; }
+  const tr=text.match(/\b(1Z[0-9A-Z]{16})\b/i) || text.match(/tracking\s*(?:#|number|no\.?)?\s*:?\s*([A-Z0-9]{10,30})/i); if(tr) d.tracking=tr[1].toUpperCase();
+  const gp=guessProject(text+' '+name); if(gp.id){ d.project_id=gp.id; d._pGuess=projBy(gp.id).name; }
+  for(const l of lines){
+    const ms=l.match(MONEY); if(!ms) continue;
+    if(SKIP.test(l)) { if(/\b(grand total|order total|invoice total|total)\b/i.test(l) && !d.total){ const v=cleanNum(ms[ms.length-1]); if(v!=='') d.total=v; } continue; }
+    let desc=l.replace(MONEY,' ').replace(/\s{2,}/g,'  ').trim();
+    if(!/[a-z]{3}/i.test(desc)) continue;
+    let qty=''; const q1=desc.match(/^(\d{1,4})(?:\.0+)?\s+(?:ea\s+|each\s+|pc\s+|pcs\s+)?(?=[a-z])/i); if(q1){ qty=q1[1]; desc=desc.slice(q1[0].length); }
+    else { const q2=desc.match(/\b(?:qty|quantity)\s*:?\s*(\d+)/i) || desc.match(/\s(\d{1,4})\s*(?:ea|each|pcs?)?\s*$/i); if(q2){ qty=q2[1]; desc=desc.replace(q2[0],' '); } }
+    let sku=''; const sk=desc.match(/\b([A-Z0-9]{2,}[-.\/]?[A-Z0-9\-\/.]{3,})\b/); if(sk && /\d/.test(sk[1]) && /[A-Z]/.test(sk[1])) sku=sk[1];
+    desc=desc.replace(/\s{2,}/g,' ').trim();
+    const amount=cleanNum(ms[ms.length-1]);
+    const g=guessTrade(desc+' '+d.vendor);
+    d.items.push({description:desc.slice(0,200),sku,qty,amount,trade_code:g.code||'',project_id:''});
+  }
+  if(!d.items.length) d.items.push(blankItem());
+  return d;
+}
+
+/* ===== settings: projects & trades ===== */
+function renderSettings(){
+  const q=norm(S.projQ);
+  const list=S.projects.filter(p=>(S.showAllProj||p.active) && (!q || norm(p.name+' '+(p.aliases||[]).join(' ')).includes(q)));
+  $('#view').innerHTML=`
+    <div class="card"><h3>Projects</h3>
+      <div class="sub" style="margin:0 0 8px">These come from the Projects folder in Dropbox. Tick a project to keep it in the short “Active” list. Add codes or nicknames that show up on orders (like <b>63IV</b> or a job number), separated by commas. The app uses them to match orders.</div>
+      <div class="filters" style="padding-top:0"><input type="search" id="pq" placeholder="Find a project…" value="${esc(S.projQ)}">
+        <label class="btn"><input type="checkbox" id="showAll" ${S.showAllProj?'checked':''} style="width:auto;margin-right:6px">Show inactive</label>
+        <button class="btn" id="newProj">+ New project</button></div>
+      ${list.map(p=>`<div class="proj-row" data-p="${p.id}"><input type="checkbox" data-k="active" ${p.active?'checked':''} title="Active">
+        <span><b>${esc(p.name)}</b></span><input class="al" data-k="aliases" placeholder="Codes / nicknames, e.g. 63IV, J09364" value="${esc((p.aliases||[]).join(', '))}"></div>`).join('') || '<div class="empty-state">No projects match.</div>'}
+    </div>
+    <div class="card"><h3>Trades</h3>
+      <div class="sub" style="margin:0 0 8px">Matches your Dropbox PO folders. An item goes to the trade whose keywords it matches most. Add words you see on orders (brands, vendors, product names) to improve sorting.</div>
+      ${S.trades.map(t=>`<div class="trade-row" data-t="${t.code}"><b>${esc(t.code+' '+t.name)}</b><input value="${esc((t.keywords||[]).join(', '))}"><button class="btn sm" data-save>Save</button></div>`).join('')}
+    </div>`;
+  const pq=$('#pq'); pq.addEventListener('input',()=>{ S.projQ=pq.value; clearTimeout(pq._t); pq._t=setTimeout(()=>{ const p=pq.selectionStart; renderSettings(); const n=$('#pq'); n.focus(); n.setSelectionRange(p,p); },250); });
+  $('#showAll').onchange=e=>{ S.showAllProj=e.target.checked; renderSettings(); };
+  $('#newProj').onclick=async()=>{ const name=prompt('Project name (e.g. Smith-123 Main St)'); if(!name) return;
+    const [client,...rest]=name.split('-'); try{ await rpc('ord_save_project',{p_pass:S.pass,p_project:{name,client:client.trim(),address:rest.join('-').trim(),aliases:[],active:true}}); toast('Project added'); refresh(); }catch(e){ toast(e.message); } };
+  document.querySelectorAll('.proj-row').forEach(row=>row.querySelectorAll('[data-k]').forEach(el=>el.addEventListener('change',async()=>{
+    const p=projBy(row.dataset.p); const upd={...p, active:row.querySelector('[data-k=active]').checked, aliases:row.querySelector('[data-k=aliases]').value.split(',').map(s=>s.trim()).filter(Boolean)};
+    try{ await rpc('ord_save_project',{p_pass:S.pass,p_project:upd}); Object.assign(p,upd); toast('Saved'); }catch(e){ toast(e.message); }
+  })));
+  document.querySelectorAll('.trade-row [data-save]').forEach(b=>b.onclick=async()=>{
+    const row=b.closest('.trade-row'); const kws=row.querySelector('input').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+    try{ await rpc('ord_save_trade',{p_pass:S.pass,p_code:row.dataset.t,p_keywords:kws}); tradeBy(row.dataset.t).keywords=kws; toast('Saved'); }catch(e){ toast(e.message); }
+  });
+}
+
+/* ===== start ===== */
+if(S.pass && S.me){ renderShell(); render(); refresh().then(startPolling); } else renderLogin();
+</script>
+</body>
+</html>
