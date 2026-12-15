@@ -108,6 +108,34 @@
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
   .src{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+  .cal-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 0 6px}
+  .cal-bar h2{margin:0;font-size:18px;min-width:150px}
+  .cal-bar .sp{flex:1}
+  .cal-bar select{width:auto;max-width:240px}
+  .cal-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);padding:0 2px 8px}
+  .cal-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--line);gap:1px}
+  .cal .dow{background:var(--bg);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:6px 8px}
+  .cal .day{background:var(--card);min-height:104px;padding:4px 5px 6px;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0}
+  .cal .day.out{background:#faf9f6}.cal .day.out .dn{color:#b9b7af}
+  .cal .day.sel{box-shadow:inset 0 0 0 2px var(--accent)}
+  .cal .dn{font-size:12.5px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:4px}
+  .cal .day.today .dn b{background:var(--accent);color:#fff;border-radius:999px;padding:0 6px}
+  .cal .dots{display:none;gap:3px;flex-wrap:wrap}
+  .cal .dots i{width:7px;height:7px;border-radius:50%}
+  .ev{display:block;width:100%;text-align:left;border:0;border-radius:5px;padding:2px 6px;font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  .ev.placed{background:transparent;color:var(--muted);border:1px dashed var(--line)}
+  .ev.late{box-shadow:inset 3px 0 0 var(--danger)}
+  .ev .k{font-weight:700;margin-right:3px}
+  .more{font-size:11.5px;color:var(--muted);padding-left:4px}
+  .c-Quoted{background:#eee;color:#555} .c-Ordered{background:var(--blue-soft);color:var(--blue)} .c-Backordered{background:var(--danger-soft);color:var(--danger)}
+  .c-Shipped{background:var(--warn-soft);color:var(--warn)} .c-Delivered,.c-In-closet,.c-Installed{background:var(--green-soft);color:var(--green)} .c-Cancelled,.c-Returned{background:#eee;color:#888}
+  .d-Quoted{background:#9a9890} .d-Ordered{background:var(--blue)} .d-Backordered{background:var(--danger)} .d-Shipped{background:var(--warn)} .d-Delivered,.d-In-closet,.d-Installed{background:var(--green)} .d-Cancelled,.d-Returned{background:#bbb}
+  .dayp h3{margin:0 0 8px;font-size:15px}
+  .dayp .order{margin-bottom:6px}
+  .kind{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .late-t{color:var(--danger);font-weight:600}
+  @media(max-width:640px){ .cal .day{min-height:54px;padding:3px} .cal .day .ev,.cal .day .more{display:none} .cal .dots{display:flex} .cal .dow{padding:5px 2px;text-align:center;font-size:10.5px} .cal .dn{justify-content:center} .cal-bar h2{min-width:0;flex-basis:100%;order:-1} }
   @media(max-width:640px){ .pickers{grid-template-columns:1fr} .grid4{grid-template-columns:1fr 1fr} .proj-row{grid-template-columns:auto 1fr} .proj-row input.al{grid-column:1 / -1} .trade-row{grid-template-columns:1fr} table.items .hide-sm{display:none} }
 </style>
 </head>
@@ -133,7 +161,8 @@ const store = {
 const S = {
   pass: store.get('pass') || '', me: store.get('name') || '',
   trades:[], projects:[], orders:[], items:[], loaded:false, status:'ok',
-  tab:'items', q:'', fProj:'', fTrade:'', fStatus:'open', group:'project', showAllProj:false, projQ:''
+  tab:'items', q:'', fProj:'', fTrade:'', fStatus:'open', group:'project', showAllProj:false, projQ:'',
+  calMonth:'', calSel:'', calShow:'both', calStatus:''
 };
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -258,12 +287,12 @@ function render(){
   if(!S.pass){ renderLogin(); return; }
   if(!$('#view')) renderShell();
   const un=unsortedItems().length;
-  $('#tabs').innerHTML=[['items','Items'],['orders','Orders'],['sort','Needs sorting',un],['add','Add order'],['settings','Projects & trades']]
+  $('#tabs').innerHTML=[['items','Items'],['orders','Orders'],['calendar','Calendar'],['sort','Needs sorting',un],['add','Add order'],['settings','Projects & trades']]
     .map(([k,l,n])=>`<button class="tab ${S.tab===k?'on':''}" data-tab="${k}">${l}${n?`<span class="n">${n}</span>`:''}</button>`).join('');
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{ S.tab=t.dataset.tab; render(); });
   $('#notice').innerHTML = S.status==='offline' ? '<div class="notice">Can’t reach the server. Showing the last data loaded.</div>' : '';
   if(!S.loaded){ $('#view').innerHTML='<div class="empty-state">Loading…</div>'; return; }
-  ({items:renderItems, sort:renderSort, orders:renderOrders, add:renderAdd, settings:renderSettings})[S.tab]();
+  ({items:renderItems, sort:renderSort, orders:renderOrders, calendar:renderCalendar, add:renderAdd, settings:renderSettings})[S.tab]();
 }
 
 /* ===== items view ===== */
@@ -383,6 +412,84 @@ function renderOrders(){
   const qi=$('#q'); qi.addEventListener('input',()=>{ S.q=qi.value; clearTimeout(qi._t); qi._t=setTimeout(()=>{ const p=qi.selectionStart; renderOrders(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); },250); });
   ['fProj','fStatus'].forEach(id=>$('#'+id).addEventListener('change',e=>{ S[id]=e.target.value; renderOrders(); }));
   document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openOrder(b.dataset.open)));
+}
+
+/* ===== calendar view ===== */
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const todayStr = () => ymd(new Date());
+function orderProjects(o){ const its=S.items.filter(i=>i.order_id===o.id); return [...new Set([o.project_id, ...its.map(i=>i.project_id)].filter(Boolean))]; }
+function calOrders(){
+  return S.orders.filter(o=>{
+    if(S.calStatus==='open' && !OPEN_STATUSES.includes(o.status)) return false;
+    if(S.calStatus && S.calStatus!=='open' && o.status!==S.calStatus) return false;
+    if(S.fProj==='__none__' ? orderProjects(o).length : (S.fProj && !orderProjects(o).includes(S.fProj))) return false;
+    return true;
+  });
+}
+function calEvents(list){
+  const ev=new Map(), today=todayStr();
+  const add=(d,e)=>{ if(!ev.has(d)) ev.set(d,[]); ev.get(d).push(e); };
+  list.forEach(o=>{
+    if(o.eta && S.calShow!=='order') add(o.eta,{o,kind:'due',late:o.eta<today && OPEN_STATUSES.includes(o.status)});
+    if(o.order_date && S.calShow!=='eta') add(o.order_date,{o,kind:'placed'});
+  });
+  ev.forEach(a=>a.sort((x,y)=>(x.kind==='due'?0:1)-(y.kind==='due'?0:1) || String(x.o.vendor).localeCompare(String(y.o.vendor))));
+  return ev;
+}
+function evChip(e){
+  const o=e.o, cls=e.kind==='placed'?'ev placed':`ev c-${String(o.status).replace(/\s+/g,'-')}${e.late?' late':''}`;
+  const tip=`${e.kind==='placed'?'Ordered':'Expected'}: ${o.vendor||''}${o.order_no?' #'+o.order_no:''} · ${o.status}`;
+  return `<button class="${cls}" data-open="${o.id}" title="${esc(tip)}">${e.kind==='placed'?'<span class="k">+</span>':''}${esc(o.vendor||'Order')}</button>`;
+}
+function calCard(e){
+  const o=e.o; const its=S.items.filter(i=>i.order_id===o.id); const projs=orderProjects(o).map(id=>(projBy(id)||{}).name);
+  const tot=o.total ?? (its.some(i=>i.amount!=null&&i.amount!=='') ? its.reduce((a,i)=>a+(Number(i.amount)||0),0) : null);
+  return `<div class="order" data-open="${o.id}"><div class="order-top"><span class="kind">${e.kind==='placed'?'Ordered':'Expected'}</span><span class="v">${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>
+    <span class="${stCls(o.status)}">${esc(o.status)}</span><b>${money(tot)}</b></div>
+    <div class="meta"><span>${projs.length?esc(projs.join(', ')):'⚠ No project'}</span>${e.late?'<span class="late-t">Past due</span>':''}${e.kind==='due'&&o.order_date?`<span>Ordered ${fmtDate(o.order_date)}</span>`:''}${e.kind==='placed'&&o.eta?`<span>ETA ${fmtDate(o.eta)}</span>`:''}${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}</div>
+    <div class="lines">${esc(its.slice(0,3).map(i=>i.description).join(' · '))}${its.length>3?' …':''}</div></div>`;
+}
+function renderCalendar(){
+  if(!S.calMonth) S.calMonth=todayStr().slice(0,7); if(!S.calSel) S.calSel=todayStr();
+  const [Y,M]=S.calMonth.split('-').map(Number); const first=new Date(Y,M-1,1);
+  const start=new Date(first); start.setDate(1-first.getDay());
+  const list=calOrders(), ev=calEvents(list), today=todayStr();
+  const days=[]; for(let i=0;i<42;i++){ const d=new Date(start); d.setDate(start.getDate()+i); days.push(d); }
+  while(days.length>35 && days[days.length-7].getMonth()!==M-1) days.splice(-7);
+  const monthEvents=[...ev.entries()].filter(([d])=>d.slice(0,7)===S.calMonth).reduce((a,[,v])=>a+v.length,0);
+  const late=list.filter(o=>o.eta && o.eta<today && OPEN_STATUSES.includes(o.status));
+  const noEta=list.filter(o=>!o.eta && OPEN_STATUSES.includes(o.status)).sort((a,b)=>String(a.order_date||'').localeCompare(String(b.order_date||'')));
+  const selEv=ev.get(S.calSel)||[];
+  const MAXC=3;
+  $('#view').innerHTML=`
+    <div class="cal-bar">
+      <button class="btn sm" id="cPrev" aria-label="Previous month">‹</button><button class="btn sm" id="cToday">Today</button><button class="btn sm" id="cNext" aria-label="Next month">›</button>
+      <h2>${first.toLocaleDateString([], {month:'long', year:'numeric'})}</h2><span class="sp"></span>
+      <select id="cShow">${[['both','Order + expected dates'],['eta','Expected dates only'],['order','Order dates only']].map(([v,l])=>`<option value="${v}" ${S.calShow===v?'selected':''}>${l}</option>`).join('')}</select>
+      <select id="fProj"><option value="">All projects</option><option value="__none__" ${S.fProj==='__none__'?'selected':''}>⚠ No project</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
+      <select id="cStatus"><option value="" ${S.calStatus===''?'selected':''}>Any status</option><option value="open" ${S.calStatus==='open'?'selected':''}>Open (not delivered)</option>${STATUSES.map(s=>`<option ${s===S.calStatus?'selected':''}>${s}</option>`).join('')}</select>
+    </div>
+    <div class="cal-legend"><span><i style="border:1px dashed #b9b7af"></i>+ Ordered that day</span><span><i class="d-Ordered"></i>Expected (on order)</span><span><i class="d-Shipped"></i>Shipped</span><span><i class="d-Delivered"></i>Delivered</span><span><i class="d-Quoted"></i>Quoted</span><span><i style="background:var(--danger)"></i>Past due</span><span>${monthEvents} this month</span></div>
+    ${late.length?`<div class="banner"><span>${late.length} open order${late.length===1?' is':'s are'} past the expected date: ${esc(late.map(o=>o.vendor).join(', '))}</span></div>`:''}
+    <div class="cal" style="margin-top:8px">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="dow">${d}</div>`).join('')}
+      ${days.map(d=>{ const k=ymd(d), es=ev.get(k)||[]; const out=d.getMonth()!==M-1;
+        return `<div class="day ${out?'out':''} ${k===today?'today':''} ${k===S.calSel?'sel':''}" data-day="${k}">
+          <div class="dn"><b>${d.getDate()}</b></div>
+          ${es.slice(0,MAXC).map(evChip).join('')}${es.length>MAXC?`<span class="more">+${es.length-MAXC} more</span>`:''}
+          <div class="dots">${es.slice(0,6).map(e=>`<i class="${e.kind==='placed'?'':'d-'+String(e.o.status).replace(/\s+/g,'-')}" style="${e.kind==='placed'?'border:1px solid #9a9890':''}${e.late?';outline:2px solid var(--danger)':''}"></i>`).join('')}</div>
+        </div>`; }).join('')}
+    </div>
+    <div class="card dayp"><h3>${new Date(S.calSel+'T12:00:00').toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'})}</h3>
+      ${selEv.length? selEv.map(calCard).join('') : '<div class="sub" style="margin:0">Nothing ordered or expected this day.</div>'}</div>
+    ${noEta.length?`<details class="card"><summary><b>${noEta.length} open order${noEta.length===1?' has':'s have'} no expected date</b> <span class="sub">— open one and fill in “Expected” to put it on the calendar</span></summary><div style="margin-top:10px">${noEta.map(o=>calCard({o,kind:'placed'})).join('')}</div></details>`:''}`;
+  const go=n=>{ const d=new Date(Y,M-1+n,1); S.calMonth=ymd(d).slice(0,7); renderCalendar(); };
+  $('#cPrev').onclick=()=>go(-1); $('#cNext').onclick=()=>go(1);
+  $('#cToday').onclick=()=>{ S.calMonth=todayStr().slice(0,7); S.calSel=todayStr(); renderCalendar(); };
+  $('#cShow').onchange=e=>{ S.calShow=e.target.value; renderCalendar(); };
+  $('#cStatus').onchange=e=>{ S.calStatus=e.target.value; renderCalendar(); };
+  $('#fProj').onchange=e=>{ S.fProj=e.target.value; renderCalendar(); };
+  document.querySelectorAll('.cal .day').forEach(c=>c.addEventListener('click',e=>{ if(e.target.closest('[data-open]') && window.innerWidth>640) return; S.calSel=c.dataset.day; if(S.calSel.slice(0,7)!==S.calMonth) S.calMonth=S.calSel.slice(0,7); renderCalendar(); }));
+  document.querySelectorAll('#view [data-open]').forEach(b=>b.addEventListener('click',e=>{ if(b.closest('.cal') && window.innerWidth<=640) return; e.stopPropagation(); openOrder(b.dataset.open); }));
 }
 
 /* ===== order editor (shared by add + edit) ===== */
