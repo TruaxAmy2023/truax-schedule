@@ -705,19 +705,30 @@
     max-width:100%; max-height:78vh; border-radius:8px; box-shadow:0 20px 60px rgba(0,0,0,0.45);
     display:block; background:#111;
   }
+  .lightbox-frame--img{max-width:96vw; max-height:94vh;}
+  .lightbox-img-scroll{max-width:96vw; max-height:84vh; overflow:auto; border-radius:8px; -webkit-overflow-scrolling:touch;}
+  .lightbox-img-scroll img{cursor:zoom-in; max-height:84vh !important;}
+  .lightbox-img-scroll img.zoomed{max-width:none !important; max-height:none !important; cursor:zoom-out;}
   .lightbox-caption{
     display:flex; align-items:center; gap:14px; color:#f2ede4; font-size:13px; max-width:100%;
   }
   .lightbox-caption-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .lightbox-caption a{color:#f2ede4; text-decoration:underline; flex:none;}
-  .lightbox-frame--pdf{width:min(90vw, 900px); height:85vh;}
+  .lightbox-frame--pdf{width:min(96vw, 1600px); height:92vh; max-width:96vw; max-height:94vh;}
+  #pdf-viewer-overlay{padding:12px;}
   .pdf-viewer-pages{
     width:100%; height:100%; overflow:auto; border-radius:8px; background:#525659;
     box-shadow:0 20px 60px rgba(0,0,0,0.45); flex:1; min-height:0;
-    display:flex; flex-direction:column; align-items:center; gap:12px; padding:16px;
-    box-sizing:border-box;
+    display:flex; flex-direction:column; align-items:safe center; gap:12px; padding:16px;
+    box-sizing:border-box; -webkit-overflow-scrolling:touch; touch-action:pan-x pan-y;
   }
-  .pdf-viewer-pages canvas{max-width:100%; height:auto; box-shadow:0 2px 10px rgba(0,0,0,0.35); background:#fff; border-radius:2px;}
+  .pdf-page{flex:none; background:#fff; box-shadow:0 2px 10px rgba(0,0,0,0.35); border-radius:2px; position:relative;}
+  .pdf-page canvas{display:block; width:100%; height:100%;}
+  .pdf-zoom{display:inline-flex; flex:none; border:1px solid rgba(255,255,255,0.3); border-radius:100px; overflow:hidden;}
+  .pdf-zoom button{background:none; border:none; color:#f2ede4; font:inherit; font-size:14px; padding:4px 11px; cursor:pointer; min-width:34px;}
+  .pdf-zoom button + button{border-left:1px solid rgba(255,255,255,0.3);}
+  .pdf-zoom button:hover{background:rgba(255,255,255,0.12);}
+  #pdf-zoom-fit{font-size:12px; min-width:54px;}
   .pdf-viewer-status{color:#f2ede4; font-size:13px; padding:40px 16px; text-align:center;}
   .lightbox-close{
     position:absolute; top:18px; right:22px; border:none; background:rgba(255,255,255,0.12);
@@ -10959,8 +10970,8 @@
 
 <div class="lightbox-overlay" id="image-lightbox" hidden>
   <button type="button" class="lightbox-close" id="lightbox-close-btn" aria-label="Close">×</button>
-  <div class="lightbox-frame">
-    <img id="lightbox-img" src="" alt="">
+  <div class="lightbox-frame lightbox-frame--img">
+    <div class="lightbox-img-scroll" id="lightbox-img-scroll"><img id="lightbox-img" src="" alt="" title="Click to zoom to full size"></div>
     <div class="lightbox-caption">
       <span class="lightbox-caption-name" id="lightbox-caption-name"></span>
       <a id="lightbox-open-tab" href="#" target="_blank" rel="noopener">Open in new tab ▸</a>
@@ -10973,6 +10984,11 @@
   <div class="lightbox-frame lightbox-frame--pdf">
     <div class="pdf-viewer-pages" id="pdf-viewer-pages"></div>
     <div class="lightbox-caption">
+      <span class="pdf-zoom">
+        <button type="button" id="pdf-zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="pdf-zoom-fit" title="Fit to width"><span id="pdf-zoom-level">100%</span></button>
+        <button type="button" id="pdf-zoom-in" aria-label="Zoom in">+</button>
+      </span>
       <span class="lightbox-caption-name" id="pdf-viewer-caption-name"></span>
       <a id="pdf-viewer-open-tab" href="#" target="_blank" rel="noopener">Open in new tab ▸</a>
     </div>
@@ -11489,6 +11505,7 @@
     if (!overlay || !img) return;
     img.src = url;
     img.alt = name || '';
+    img.classList.remove('zoomed');
     if (nameEl) nameEl.textContent = name || '';
     if (openTab) openTab.href = url;
     overlay.hidden = false;
@@ -11510,6 +11527,17 @@
       if (e.target === overlay) closeLightbox();
     });
     if (closeBtn) closeBtn.addEventListener('click', closeLightbox);
+    var zimg = document.getElementById('lightbox-img');
+    if (zimg) zimg.addEventListener('click', function(e){
+      // Click toggles between fit-to-screen and full resolution (scrollable).
+      var box = document.getElementById('lightbox-img-scroll');
+      var fx = e.offsetX / Math.max(1, zimg.clientWidth), fy = e.offsetY / Math.max(1, zimg.clientHeight);
+      zimg.classList.toggle('zoomed');
+      if (box && zimg.classList.contains('zoomed')){
+        box.scrollLeft = fx * zimg.naturalWidth - box.clientWidth / 2;
+        box.scrollTop = fy * zimg.naturalHeight - box.clientHeight / 2;
+      }
+    });
     document.addEventListener('keydown', function(e){
       if (e.key === 'Escape' && !overlay.hidden) closeLightbox();
     });
@@ -11524,6 +11552,121 @@
   // too, with "Open in new tab" kept only as a secondary, best-effort option.
   var pdfViewerToken = 0;
 
+  // ---------- PDF viewer ----------
+  // Drawings are large sheets with small text, so pages are drawn at the
+  // size they're shown times the screen's pixel density (sharp on phones
+  // and retina screens), and redrawn whenever the zoom changes. Only pages
+  // near the visible area are drawn, so big sets stay quick.
+  var pdfViewerState = null;
+  var MAX_CANVAS_PIXELS = 16000000; // iOS Safari refuses bigger canvases
+
+  function drawingThumbFor(url){
+    var key = 'sheet:' + url;
+    if (pdfThumbCache[key]) return pdfThumbCache[key];
+    pdfThumbCache[key] = ensurePdfJs().then(function(ok){
+      if (!ok || !window.pdfjsLib) return null;
+      return fetch(url).then(function(r){ if (!r.ok) throw 0; return r.arrayBuffer(); })
+        .then(function(buf){ return window.pdfjsLib.getDocument({data: buf}).promise; })
+        .then(function(pdf){ return pdf.getPage(1); })
+        .then(function(page){
+          var base = page.getViewport({scale: 1});
+          var vp = page.getViewport({scale: 640 / base.width});
+          var c = document.createElement('canvas');
+          c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          return page.render({canvasContext: ctx, viewport: vp}).promise.then(function(){ return c.toDataURL('image/jpeg', 0.85); });
+        }).catch(function(){ return null; });
+    });
+    return pdfThumbCache[key];
+  }
+
+  function pdfViewerFitWidth(){
+    var pagesEl = document.getElementById('pdf-viewer-pages');
+    return Math.max(200, (pagesEl ? pagesEl.clientWidth : 800) - 32);
+  }
+
+  function setPdfZoomLabel(){
+    var lbl = document.getElementById('pdf-zoom-level');
+    if (lbl && pdfViewerState) lbl.textContent = Math.round(pdfViewerState.zoom * 100) + '%';
+  }
+
+  function layoutPdfPages(){
+    var st = pdfViewerState;
+    if (!st) return;
+    var fitW = pdfViewerFitWidth();
+    st.pages.forEach(function(pg){
+      var cssW = Math.round(fitW * st.zoom);
+      var cssH = Math.round(cssW * pg.h / pg.w);
+      pg.wrap.style.width = cssW + 'px';
+      pg.wrap.style.height = cssH + 'px';
+      pg.cssW = cssW;
+    });
+    setPdfZoomLabel();
+    schedulePdfRender();
+  }
+
+  var pdfRenderTimer = null;
+  function schedulePdfRender(){
+    if (pdfRenderTimer) clearTimeout(pdfRenderTimer);
+    pdfRenderTimer = setTimeout(function(){ pdfRenderTimer = null; renderVisiblePdfPages(); }, 120);
+  }
+
+  function renderVisiblePdfPages(){
+    var st = pdfViewerState;
+    var pagesEl = document.getElementById('pdf-viewer-pages');
+    if (!st || !pagesEl) return;
+    var top = pagesEl.scrollTop, bottom = top + pagesEl.clientHeight;
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    st.pages.forEach(function(pg){
+      var y = pg.wrap.offsetTop, h = pg.wrap.offsetHeight;
+      var near = (y + h > top - 600) && (y < bottom + 600);
+      if (!near) return;
+      // Draw at the shown size x pixel density, with a floor of 2x so
+      // small print stays crisp; cap the pixel count for the browser.
+      var scalePx = pg.cssW * Math.max(dpr, 2);
+      var target = scalePx / pg.w;
+      if (pg.w * target * pg.h * target > MAX_CANVAS_PIXELS) target = Math.sqrt(MAX_CANVAS_PIXELS / (pg.w * pg.h));
+      if (pg.renderedScale && Math.abs(pg.renderedScale - target) / target < 0.15) return;
+      if (pg.rendering) { pg.wanted = target; return; }
+      drawPdfPage(pg, target, st.token);
+    });
+  }
+
+  function drawPdfPage(pg, scale, token){
+    pg.rendering = true;
+    pg.page.then(function(page){
+      if (!pdfViewerState || pdfViewerState.token !== token) return;
+      var vp = page.getViewport({scale: scale});
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return page.render({canvasContext: ctx, viewport: vp}).promise.then(function(){
+        if (!pdfViewerState || pdfViewerState.token !== token) return;
+        var old = pg.wrap.querySelector('canvas');
+        if (old) pg.wrap.replaceChild(canvas, old); else pg.wrap.appendChild(canvas);
+        pg.renderedScale = scale;
+      });
+    }).catch(function(){}).then(function(){
+      pg.rendering = false;
+      if (pg.wanted){ var w = pg.wanted; pg.wanted = null; if (!pg.renderedScale || Math.abs(pg.renderedScale - w) / w >= 0.15) drawPdfPage(pg, w, token); }
+    });
+  }
+
+  function setPdfZoom(z, anchorFrac){
+    var st = pdfViewerState;
+    var pagesEl = document.getElementById('pdf-viewer-pages');
+    if (!st || !pagesEl) return;
+    z = Math.max(0.5, Math.min(6, z));
+    var fracY = anchorFrac != null ? anchorFrac : (pagesEl.scrollTop + pagesEl.clientHeight / 2) / Math.max(1, pagesEl.scrollHeight);
+    var fracX = (pagesEl.scrollLeft + pagesEl.clientWidth / 2) / Math.max(1, pagesEl.scrollWidth);
+    st.zoom = z;
+    layoutPdfPages();
+    pagesEl.scrollTop = fracY * pagesEl.scrollHeight - pagesEl.clientHeight / 2;
+    pagesEl.scrollLeft = fracX * pagesEl.scrollWidth - pagesEl.clientWidth / 2;
+  }
+
   function openPdfViewer(url, name){
     var overlay = document.getElementById('pdf-viewer-overlay');
     var pagesEl = document.getElementById('pdf-viewer-pages');
@@ -11531,15 +11674,11 @@
     var openTab = document.getElementById('pdf-viewer-open-tab');
     if (!overlay || !pagesEl) return;
     var token = ++pdfViewerToken;
+    pdfViewerState = null;
     if (nameEl) nameEl.textContent = name || '';
     if (openTab) openTab.href = url;
     pagesEl.innerHTML = '<div class="pdf-viewer-status">Loading PDF...</div>';
     overlay.hidden = false;
-    // Native <iframe src="/_blob/..."> rendering was blank in this sandbox
-    // (the browser's built-in PDF plugin does not render inside a nested,
-    // sandboxed iframe here), so the PDF is fetched as bytes and drawn to
-    // canvas with pdf.js instead -- the same library already used elsewhere
-    // on this page for thumbnails and text extraction.
     ensurePdfJs().then(function(ok){
       if (token !== pdfViewerToken) return;
       if (!ok || !window.pdfjsLib){
@@ -11554,29 +11693,27 @@
         return window.pdfjsLib.getDocument({data: buf}).promise;
       }).then(function(pdf){
         if (!pdf || token !== pdfViewerToken) return;
-        pagesEl.innerHTML = '';
-        var maxPages = Math.min(pdf.numPages, 40);
-        var chain = Promise.resolve();
-        var _loop = function(pageNum){
-          chain = chain.then(function(){
-            if (token !== pdfViewerToken) return;
-            return pdf.getPage(pageNum).then(function(page){
-              if (token !== pdfViewerToken) return;
-              var viewport = page.getViewport({scale: 1.5});
-              var canvas = document.createElement('canvas');
-              canvas.width = viewport.width;
-              canvas.height = viewport.height;
-              var ctx = canvas.getContext('2d');
-              pagesEl.appendChild(canvas);
-              return page.render({canvasContext: ctx, viewport: viewport}).promise;
-            });
+        var n = Math.min(pdf.numPages, 80);
+        var sizes = [];
+        for (var i = 1; i <= n; i++) sizes.push(pdf.getPage(i));
+        return Promise.all(sizes).then(function(pages){
+          if (token !== pdfViewerToken) return;
+          pagesEl.innerHTML = '';
+          var st = {token: token, zoom: 1, pages: []};
+          pages.forEach(function(page){
+            var vp = page.getViewport({scale: 1});
+            var wrap = document.createElement('div');
+            wrap.className = 'pdf-page';
+            pagesEl.appendChild(wrap);
+            st.pages.push({page: Promise.resolve(page), w: vp.width, h: vp.height, wrap: wrap});
           });
-        };
-        for (var p = 1; p <= maxPages; p++){ _loop(p); }
-        return chain.then(function(){
-          if (token === pdfViewerToken && !pagesEl.children.length){
+          pdfViewerState = st;
+          if (!st.pages.length){
             pagesEl.innerHTML = '<div class="pdf-viewer-status">This PDF has no pages to preview. Use "Open in new tab" instead.</div>';
+            return;
           }
+          layoutPdfPages();
+          renderVisiblePdfPages();
         });
       }).catch(function(){
         if (token !== pdfViewerToken) return;
@@ -11590,6 +11727,7 @@
     var pagesEl = document.getElementById('pdf-viewer-pages');
     if (!overlay) return;
     pdfViewerToken++; // invalidate any render still in flight
+    pdfViewerState = null;
     overlay.hidden = true;
     if (pagesEl) pagesEl.innerHTML = '';
   }
@@ -11604,7 +11742,43 @@
     if (closeBtn) closeBtn.addEventListener('click', closePdfViewer);
     document.addEventListener('keydown', function(e){
       if (e.key === 'Escape' && !overlay.hidden) closePdfViewer();
+      if (overlay.hidden || !pdfViewerState) return;
+      if (e.key === '+' || e.key === '=') setPdfZoom(pdfViewerState.zoom * 1.25);
+      if (e.key === '-') setPdfZoom(pdfViewerState.zoom / 1.25);
     });
+    var pagesEl = document.getElementById('pdf-viewer-pages');
+    if (pagesEl){
+      pagesEl.addEventListener('scroll', schedulePdfRender, {passive: true});
+      // Ctrl/Cmd + wheel (and trackpad pinch) zooms the drawing, not the page.
+      pagesEl.addEventListener('wheel', function(e){
+        if (!pdfViewerState || !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        setPdfZoom(pdfViewerState.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+      }, {passive: false});
+      // Two-finger pinch on phones and tablets.
+      var pinch = null;
+      pagesEl.addEventListener('touchstart', function(e){
+        if (e.touches.length === 2 && pdfViewerState){
+          var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          pinch = {d: d, z: pdfViewerState.zoom};
+        }
+      }, {passive: true});
+      pagesEl.addEventListener('touchmove', function(e){
+        if (!pinch || e.touches.length !== 2 || !pdfViewerState) return;
+        e.preventDefault();
+        var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        var z = Math.max(0.5, Math.min(6, pinch.z * d / pinch.d));
+        pdfViewerState.zoom = z;
+        pdfViewerState.pages.forEach(function(pg){ pg.wrap.style.width = Math.round(pdfViewerFitWidth() * z) + 'px'; pg.wrap.style.height = Math.round(pdfViewerFitWidth() * z * pg.h / pg.w) + 'px'; pg.cssW = Math.round(pdfViewerFitWidth() * z); });
+        setPdfZoomLabel();
+      }, {passive: false});
+      pagesEl.addEventListener('touchend', function(){ if (pinch){ pinch = null; schedulePdfRender(); } });
+    }
+    var zIn = document.getElementById('pdf-zoom-in'), zOut = document.getElementById('pdf-zoom-out'), zFit = document.getElementById('pdf-zoom-fit');
+    if (zIn) zIn.addEventListener('click', function(){ if (pdfViewerState) setPdfZoom(pdfViewerState.zoom * 1.25); });
+    if (zOut) zOut.addEventListener('click', function(){ if (pdfViewerState) setPdfZoom(pdfViewerState.zoom / 1.25); });
+    if (zFit) zFit.addEventListener('click', function(){ if (pdfViewerState) setPdfZoom(1); });
+    window.addEventListener('resize', function(){ if (pdfViewerState) layoutPdfPages(); });
   }
 
   function fmtSize(bytes){
@@ -13049,7 +13223,14 @@
     var dateText = data.uploadedAt ? fmtDateJs(String(data.uploadedAt).slice(0, 10)) : '';
     var metaText = fmtSize(data.size) + (dateText ? ' · ' + dateText : '');
     var url = data.url || ('/_blob/' + encodeURIComponent(data.fileId));
-    if (data.source === 'dropbox') return dropboxPlanCardHtml(id, data);
+    if (data.source === 'dropbox'){
+      // Not copied over yet: link to it in Dropbox. Copied: open our copy
+      // in the viewer (works for the field crew and clients, no sign-in).
+      if (!data.fileUrl) return dropboxPlanCardHtml(id, data);
+      url = data.fileUrl;
+      dateText = data.modifiedTime ? fmtDateJs(String(data.modifiedTime).slice(0, 10)) : dateText;
+      metaText = fmtSize(data.size) + (dateText ? ' · updated ' + dateText : '') + ' · from Dropbox';
+    }
     var icon = isImage
       ? '<img class="plan-card-thumb" src="' + url + '" alt="" loading="lazy" data-lightbox-src="' + url + '" data-lightbox-name="' + escapeHtml(name) + '">'
       : '<div class="plan-card-icon"' + (isPdf ? ' data-pdfview-src="' + url + '" data-pdfview-name="' + escapeHtml(name) + '"' : '') + '>' + tag + '</div>';
@@ -13648,8 +13829,8 @@
         if (!Array.isArray(p.rooms) || p.rooms.indexOf(key) === -1) return;
         drawings.push({
           name: p.name || 'Untitled file',
-          type: p.source === 'dropbox' ? 'dropbox' : (p.contentType || ''),
-          url: p.url || ('/_blob/' + encodeURIComponent(p.fileId)),
+          type: (p.source === 'dropbox' && !p.fileUrl) ? 'dropbox' : (p.contentType || ''),
+          url: p.fileUrl || p.url || ('/_blob/' + encodeURIComponent(p.fileId)),
           kind: drawingKindLabel(p.kind) || 'Plan',
           changedAt: p.changedAt || '',
           order: 0
@@ -13692,9 +13873,9 @@
     box.innerHTML = head + '<div class="room-drawings-grid">' + drawings.map(drawingTileHtml).join('') + '</div>';
     Array.prototype.forEach.call(box.querySelectorAll('[data-drawing-pdfthumb]'), function(el){
       var url = el.getAttribute('data-drawing-pdfthumb');
-      pdfThumbFor(url).then(function(dataUrl){
+      drawingThumbFor(url).then(function(dataUrl){
         if (!dataUrl || !el.parentNode) return;
-        el.parentNode.innerHTML = '<img src="' + dataUrl + '" alt="">';
+        el.parentNode.innerHTML = '<img src="' + dataUrl + '" alt="" style="object-fit:contain;background:#fff">';
       });
     });
   }
@@ -16689,7 +16870,7 @@
       var kindLabel = drawingKindLabel(p.kind) || 'Plan';
       var roomsTxt = Array.isArray(p.rooms) ? p.rooms.join(', ') : '';
       index.push({kind: 'drawing', tradeSlug: 'plans', tradeLabel: 'Project Plans', roomAnchor: '', roomName: roomsTxt,
-        title: p.name || 'Untitled file', drawingKind: kindLabel, url: p.url || ('/_blob/' + encodeURIComponent(p.fileId)), fileType: p.contentType || '',
+        title: p.name || 'Untitled file', drawingKind: kindLabel, url: p.fileUrl || p.url || ('/_blob/' + encodeURIComponent(p.fileId)), fileType: p.contentType || '',
         text: ((p.name || '') + ' ' + kindLabel + ' plan drawing ' + roomsTxt).toLowerCase()});
     });
     return index;
