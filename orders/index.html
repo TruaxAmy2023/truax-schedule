@@ -159,7 +159,7 @@ const store = {
   del(k){ try{ localStorage.removeItem('orders.'+k); localStorage.removeItem('closet.'+k); }catch(_){} }
 };
 const S = {
-  pass: store.get('pass') || '', me: store.get('name') || '',
+  pass: 'open', me: store.get('name') || '',
   trades:[], projects:[], orders:[], items:[], loaded:false, status:'ok',
   tab:'items', q:'', fProj:'', fTrade:'', fStatus:'open', group:'project', showAllProj:false, projQ:'',
   calMonth:'', calSel:'', calShow:'both', calStatus:''
@@ -253,28 +253,25 @@ function renderLogin(msg){
   $('#app').innerHTML = `
     <div class="wrap"><form class="login" id="lf">
       <h1>Order Tracker</h1>
-      <div class="sub">Same passcode as the storage closet. Your name goes on everything you add.</div>
-      <div class="field"><label>Passcode</label><input name="pass" type="password" autocomplete="current-password" required value="${esc(S.pass)}"></div>
+      <div class="sub">Your name goes on everything you add or change.</div>
       <div class="field"><label>Your name</label><input name="name" autocomplete="name" required maxlength="60" value="${esc(S.me)}"></div>
       <div class="err" id="err">${esc(msg||'')}</div>
       <div class="modal-actions"><button class="btn primary" type="submit" style="width:100%">Open orders</button></div>
     </form></div>`;
   $('#lf').addEventListener('submit', async e=>{
     e.preventDefault(); const fd=new FormData(e.target);
-    const pass=String(fd.get('pass')).trim(), name=String(fd.get('name')).trim();
-    const b=e.target.querySelector('button'); b.disabled=true; $('#err').textContent='';
-    try{ S.pass=pass; await rpc('ord_state',{p_pass:pass}); S.me=name; store.set('pass',pass); store.set('name',name); renderShell(); await refresh(); startPolling(); }
-    catch(ex){ S.pass=''; $('#err').textContent=ex.message; b.disabled=false; }
+    const name=String(fd.get('name')).trim(); if(!name) return;
+    S.me=name; store.set('name',name); renderShell(); render(); await refresh(); startPolling();
   });
 }
-function logout(msg){ S.pass=''; store.del('pass'); clearInterval(pollT); renderLogin(msg); }
+function logout(msg){ S.me=''; try{ localStorage.removeItem('orders.name'); }catch(_){} clearInterval(pollT); renderLogin(msg); }
 
 /* ===== shell ===== */
 function renderShell(){
   $('#app').innerHTML = `
     <header><div class="wrap">
       <div class="top"><h1>Order Tracker</h1>
-        <span class="who">${esc(S.me)} · <button id="out">sign out</button></span>
+        <span class="who">${esc(S.me)} · <button id="out">not you?</button></span>
         <button class="btn primary" id="addBtn">+ Add order</button></div>
       <div class="tabs" id="tabs"></div>
     </div></header>
@@ -284,7 +281,7 @@ function renderShell(){
 }
 function unsortedItems(){ return S.items.filter(i=>!i.trade_code || !itemProject(i)); }
 function render(){
-  if(!S.pass){ renderLogin(); return; }
+  if(!S.me){ renderLogin(); return; }
   if(!$('#view')) renderShell();
   const un=unsortedItems().length;
   $('#tabs').innerHTML=[['items','Items'],['orders','Orders'],['calendar','Calendar'],['sort','Needs sorting',un],['add','Add order'],['settings','Projects & trades']]
@@ -675,7 +672,7 @@ function renderSettings(){
 }
 
 /* ===== start ===== */
-if(S.pass && S.me){ renderShell(); render(); refresh().then(startPolling); } else renderLogin();
+if(S.me){ renderShell(); render(); refresh().then(startPolling); } else renderLogin();
 </script>
 </body>
 </html>
