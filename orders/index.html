@@ -107,6 +107,8 @@
   .err{color:var(--danger);font-size:13px;margin-top:6px;min-height:1em}
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .keyx{font-size:13px;color:var(--muted);margin:10px 0 0}.keyx summary{cursor:pointer;color:var(--accent);font-weight:500}.keyx dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0}.keyx dd{margin:0}
   .src{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
   .cal-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 0 6px}
   .cal-bar h2{margin:0;font-size:18px;min-width:150px}
@@ -161,7 +163,7 @@ const store = {
 const S = {
   pass: 'open', me: store.get('name') || '',
   trades:[], projects:[], orders:[], items:[], loaded:false, status:'ok',
-  tab:'items', q:'', fProj:'', fTrade:'', fStatus:'open', group:'project', showAllProj:false, projQ:'',
+  tab:'orders', q:'', fProj:'', fTrade:'', fStatus:'open', group:'project', showAllProj:false, projQ:'',
   calMonth:'', calSel:'', calShow:'both', calStatus:''
 };
 const $ = s => document.querySelector(s);
@@ -284,9 +286,9 @@ function render(){
   if(!S.me){ renderLogin(); return; }
   if(!$('#view')) renderShell();
   const un=unsortedItems().length;
-  $('#tabs').innerHTML=[['items','Items'],['orders','Orders'],['calendar','Calendar'],['sort','Needs sorting',un],['add','Add order'],['settings','Projects & trades']]
+  $('#tabs').innerHTML=[['orders','Orders'],['items','Every item'],['calendar','Calendar'],['sort','Needs sorting',un],['settings','Projects & trades']]
     .map(([k,l,n])=>`<button class="tab ${S.tab===k?'on':''}" data-tab="${k}">${l}${n?`<span class="n">${n}</span>`:''}</button>`).join('');
-  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{ S.tab=t.dataset.tab; render(); });
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{ S.tab=t.dataset.tab; S.editItem=null; render(); });
   $('#notice').innerHTML = S.status==='offline' ? '<div class="notice">Can’t reach the server. Showing the last data loaded.</div>' : '';
   if(!S.loaded){ $('#view').innerHTML='<div class="empty-state">Loading…</div>'; return; }
   ({items:renderItems, sort:renderSort, orders:renderOrders, calendar:renderCalendar, add:renderAdd, settings:renderSettings})[S.tab]();
@@ -314,11 +316,11 @@ function itemRow(i){
       ${i.sku?`<span>SKU ${esc(i.sku)}</span>`:''}<span class="${stCls(st)}">${esc(st)}</span>
       ${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}<button class="btn ghost sm" data-open="${o.id}">Open order</button></div></div>
     <div class="amt">${money(i.amount)}${i.qty?`<small>Qty ${+i.qty}</small>`:''}</div>
-    <div class="pickers">
+    ${(unsorted||S.editItem===i.id||S.tab==='sort')?`<div class="pickers">
       <select data-item="${i.id}" data-f="trade_code" class="${i.trade_code?'':'guess'}">${tradeOptions(i.trade_code,'⚠ Pick a trade')}</select>
       <select data-item="${i.id}" data-f="project_id" class="${pid?'':'guess'}">${projOptions(pid,{blank:'⚠ Pick a project'})}</select>
       <select data-item="${i.id}" data-f="status">${statusOptions(i.status,'Status: same as order ('+(o.status||'Ordered')+')')}</select>
-    </div></div>`;
+    </div>`:`<div class="tags" style="grid-column:1/-1"><span class="chip">${esc((projBy(pid)||{}).name||'')}</span><span class="chip">${esc(tradeName(i.trade_code))}</span><button class="btn ghost sm" data-edit="${i.id}">Change</button></div>`}</div>`;
 }
 function wireRows(root){
   root.querySelectorAll('select[data-item]').forEach(s=>s.addEventListener('change', async ()=>{
@@ -327,6 +329,7 @@ function wireRows(root){
     catch(e){ toast(e.message); }
   }));
   root.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openOrder(b.dataset.open)));
+  root.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>{ S.editItem=b.dataset.edit; render(); }));
 }
 function renderItems(){
   const list=filteredItems();
@@ -394,7 +397,19 @@ function renderOrders(){
       if(![o.vendor,o.order_no,o.tracking,o.notes,its,(projBy(o.project_id)||{}).name].some(f=>norm(f).includes(q))) return false; }
     return true;
   });
-  $('#view').innerHTML = `<div class="filters">
+  const un=unsortedItems().length;
+  $('#view').innerHTML = `${un?`<div class="banner"><span>${un} item${un===1?' needs':'s need'} a trade or project.</span><button class="btn sm" id="goSort">Sort them</button></div>`:''}
+    <details class="keyx"><summary>What do the statuses mean?</summary><dl>
+      <dt><span class="st st-Quoted">Quoted</span></dt><dd>We have a price. Nothing is ordered yet.</dd>
+      <dt><span class="st st-Ordered">Ordered</span></dt><dd>Placed with the vendor, not shipped yet.</dd>
+      <dt><span class="st st-Backordered">Backordered</span></dt><dd>The vendor says it’s delayed.</dd>
+      <dt><span class="st st-Shipped">Shipped</span></dt><dd>On the way. Check tracking.</dd>
+      <dt><span class="st st-Delivered">Delivered</span></dt><dd>Arrived (office, site or showroom).</dd>
+      <dt><span class="st st-In-closet">In closet</span></dt><dd>Checked in and stored in our closet.</dd>
+      <dt><span class="st st-Installed">Installed</span></dt><dd>Put in at the job.</dd>
+      <dt><span class="st st-Returned">Returned</span> <span class="st st-Cancelled">Cancelled</span></dt><dd>Sent back or never coming.</dd>
+    </dl><div style="margin-top:8px">Click any order to change its status, tracking or expected date.</div></details>
+    <div class="filters">
       <input type="search" id="q" placeholder="Search vendor, PO #, tracking, item…" value="${esc(S.q)}">
       <select id="fProj"><option value="">All projects</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
       <select id="fStatus"><option value="open" ${S.fStatus==='open'?'selected':''}>Open (not delivered)</option><option value="" ${S.fStatus===''?'selected':''}>Any status</option>${STATUSES.map(s=>`<option ${s===S.fStatus?'selected':''}>${s}</option>`).join('')}</select>
@@ -404,10 +419,11 @@ function renderOrders(){
       const tot=o.total ?? its.reduce((a,i)=>a+(Number(i.amount)||0),0);
       return `<div class="order" data-open="${o.id}"><div class="order-top"><span class="v">${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>
         <span class="${stCls(o.status)}">${esc(o.status)}</span><b>${money(tot)}</b></div>
-        <div class="meta">${o.order_date?`<span>${fmtDate(o.order_date)}</span>`:''}<span>${projs.length?esc(projs.join(', ')):'⚠ No project'}</span><span>${its.length} item${its.length===1?'':'s'}</span>${o.eta?`<span>ETA ${fmtDate(o.eta)}</span>`:''}${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}<span class="src">${esc(o.source)}</span></div>
+        <div class="meta">${o.order_date?`<span>${fmtDate(o.order_date)}</span>`:''}<span>${projs.length?esc(projs.join(', ')):'⚠ No project'}</span><span>${its.length} item${its.length===1?'':'s'}</span>${o.eta?`<span>ETA ${fmtDate(o.eta)}</span>`:''}${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}</div>
         <div class="lines">${esc(its.slice(0,3).map(i=>i.description).join(' · '))}${its.length>3?' …':''}</div></div>`; }).join('') || '<div class="empty-state"><b>No orders match</b></div>'}`;
   const qi=$('#q'); qi.addEventListener('input',()=>{ S.q=qi.value; clearTimeout(qi._t); qi._t=setTimeout(()=>{ const p=qi.selectionStart; renderOrders(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); },250); });
   ['fProj','fStatus'].forEach(id=>$('#'+id).addEventListener('change',e=>{ S[id]=e.target.value; renderOrders(); }));
+  const gs=$('#goSort'); if(gs) gs.onclick=()=>{ S.tab='sort'; render(); };
   document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openOrder(b.dataset.open)));
 }
 
