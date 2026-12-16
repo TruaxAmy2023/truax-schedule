@@ -44,9 +44,9 @@
   .stats b{color:var(--ink)}
   .group-h{display:flex;align-items:center;gap:8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;margin:20px 2px 8px}
   .group-h span{flex:1} .group-h em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:500}
-  .row{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:6px 14px}
+  .row{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;display:grid;grid-template-columns:1fr auto;gap:6px 14px}
   .row.unsorted{border-left:4px solid var(--warn)}
-  .desc{font-weight:600}
+  .desc{font-weight:600}.desc[data-open]{cursor:pointer}.desc[data-open]:hover{color:var(--accent)}
   .meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:13px;align-items:center}
   .meta a{color:var(--accent)}
   .amt{text-align:right;font-weight:600;white-space:nowrap}
@@ -55,14 +55,14 @@
   .pickers select{padding:6px 8px;font-size:13.5px}
   .pickers select.guess{border-style:dashed;border-color:var(--warn)}
   .chip{display:inline-block;background:var(--accent-soft);color:var(--accent);padding:2px 9px;border-radius:999px;font-weight:500;font-size:12px}
-  .st{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+  .st{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600}
   .st-Quoted,.st-Pending{background:#eee;color:#555}
   .st-Ordered{background:var(--blue-soft);color:var(--blue)}
   .st-Backordered{background:var(--danger-soft);color:var(--danger)}
   .st-Shipped{background:var(--warn-soft);color:var(--warn)}
   .st-Delivered,.st-In-closet,.st-Installed{background:var(--green-soft);color:var(--green)}
   .st-Cancelled,.st-Returned{background:#eee;color:#888;text-decoration:line-through}
-  .order{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:8px;cursor:pointer}
+  .order{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;cursor:pointer}
   .order:hover{border-color:#cfccc2}
   .order-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
   .order-top .v{font-weight:700;flex:1}
@@ -109,6 +109,10 @@
   .toast.show{opacity:1}
   .tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   .keyx{font-size:13px;color:var(--muted);margin:10px 0 0}.keyx summary{cursor:pointer;color:var(--accent);font-weight:500}.keyx dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0}.keyx dd{margin:0}
+  .nudge{display:inline-flex;align-items:center;gap:6px;margin-top:14px;border:0;background:none;padding:0;color:var(--warn);font-size:13.5px;font-weight:500;cursor:pointer}
+  .nudge:hover{text-decoration:underline}
+  .more-opts{display:flex;gap:8px;flex-wrap:wrap;padding:0 0 6px}.more-opts[hidden]{display:none}
+  @media(max-width:640px){ .filters input[type=search]{flex-basis:100%} .filters select{flex:1;min-width:0;max-width:none} }
   .src{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
   .cal-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 0 6px}
   .cal-bar h2{margin:0;font-size:18px;min-width:150px}
@@ -311,16 +315,16 @@ function itemRow(i){
   const o=orderBy(i.order_id)||{}; const pid=itemProject(i); const st=itemStatus(i);
   const unsorted=!i.trade_code||!pid;
   return `<div class="row ${unsorted?'unsorted':''}">
-    <div><div class="desc">${esc(i.description||'(no description)')}</div>
+    <div><div class="desc" data-open="${o.id}" title="Open order">${esc(i.description||'(no description)')}</div>
       <div class="meta"><span>${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>${o.order_date?`<span>${fmtDate(o.order_date)}</span>`:''}
-      ${i.sku?`<span>SKU ${esc(i.sku)}</span>`:''}<span class="${stCls(st)}">${esc(st)}</span>
-      ${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}<button class="btn ghost sm" data-open="${o.id}">Open order</button></div></div>
+      <span class="${stCls(st)}">${esc(st)}</span>
+      ${o.tracking&&st==='Shipped'?`<span>Tracking ${esc(o.tracking)}</span>`:''}</div></div>
     <div class="amt">${money(i.amount)}${i.qty?`<small>Qty ${+i.qty}</small>`:''}</div>
     ${(unsorted||S.editItem===i.id||S.tab==='sort')?`<div class="pickers">
       <select data-item="${i.id}" data-f="trade_code" class="${i.trade_code?'':'guess'}">${tradeOptions(i.trade_code,'⚠ Pick a trade')}</select>
       <select data-item="${i.id}" data-f="project_id" class="${pid?'':'guess'}">${projOptions(pid,{blank:'⚠ Pick a project'})}</select>
       <select data-item="${i.id}" data-f="status">${statusOptions(i.status,'Status: same as order ('+(o.status||'Ordered')+')')}</select>
-    </div>`:`<div class="tags" style="grid-column:1/-1"><span class="chip">${esc((projBy(pid)||{}).name||'')}</span><span class="chip">${esc(tradeName(i.trade_code))}</span><button class="btn ghost sm" data-edit="${i.id}">Change</button></div>`}</div>`;
+    </div>`:`<div class="meta" style="grid-column:1/-1">${S.group==='project'?'':`<span>${esc((projBy(pid)||{}).name||'')}</span>`}${S.group==='trade'?'':`<span>${esc(tradeName(i.trade_code))}</span>`}<button class="btn ghost sm" data-edit="${i.id}" style="padding:0 2px">Change</button></div>`}</div>`;
 }
 function wireRows(root){
   root.querySelectorAll('select[data-item]').forEach(s=>s.addEventListener('change', async ()=>{
@@ -341,13 +345,15 @@ function renderItems(){
   const keys=[...groups.keys()].sort((a,b)=> (a===''?1:0)-(b===''?1:0) || (S.group==='trade' ? ((tradeBy(a)||{}).sort||0)-((tradeBy(b)||{}).sort||0) : String(label(a)).localeCompare(String(label(b)))));
   const un=unsortedItems().length;
   $('#view').innerHTML = `
-    ${un?`<div class="banner"><span>${un} item${un===1?' needs':'s need'} a trade or project.</span><button class="btn sm" id="goSort">Sort them</button></div>`:''}
+    ${un?`<button class="nudge" id="goSort">⚠ ${un} item${un===1?' needs':'s need'} sorting →</button>`:''}
     <div class="filters">
       <input type="search" id="q" placeholder="Search item, vendor, PO #, tracking…" value="${esc(S.q)}">
       <select id="fProj"><option value="">All projects</option><option value="__none__" ${S.fProj==='__none__'?'selected':''}>⚠ No project</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
       <select id="fTrade"><option value="">All trades</option><option value="__none__" ${S.fTrade==='__none__'?'selected':''}>⚠ No trade</option>${tradeOptions(S.fTrade).replace(/^<option value="">— Trade —<\/option>/,'')}</select>
       <select id="fStatus"><option value="open" ${S.fStatus==='open'?'selected':''}>Open (not delivered)</option><option value="" ${S.fStatus===''?'selected':''}>Any status</option>${STATUSES.map(s=>`<option ${s===S.fStatus?'selected':''}>${s}</option>`).join('')}</select>
-      <select id="grp">${[['project','Group by project'],['trade','Group by trade'],['vendor','Group by vendor'],['status','Group by status']].map(([v,l])=>`<option value="${v}" ${S.group===v?'selected':''}>${l}</option>`).join('')}</select>
+      <button class="btn ghost" id="moreBtn">${S.moreOpts?'Fewer options':'More options'}</button>
+    </div>${S.moreOpts?`<div class="more-opts">`:'<div class="more-opts" hidden>'}
+      <select id="grp" style="width:auto">${[['project','Group by project'],['trade','Group by trade'],['vendor','Group by vendor'],['status','Group by status']].map(([v,l])=>`<option value="${v}" ${S.group===v?'selected':''}>${l}</option>`).join('')}</select>
       <button class="btn" id="csv">Export CSV</button>
     </div>
     <div class="stats"><span><b>${list.length}</b> item${list.length===1?'':'s'}</span><span><b>${money(total)}</b> total</span></div>
@@ -357,6 +363,7 @@ function renderItems(){
   const q=$('#q'); q.addEventListener('input',()=>{ S.q=q.value; clearTimeout(q._t); q._t=setTimeout(()=>{ const p=q.selectionStart; renderItems(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); },250); });
   [['fProj','fProj'],['fTrade','fTrade'],['fStatus','fStatus'],['grp','group']].forEach(([id,k])=>$('#'+id).addEventListener('change',e=>{ S[k]=e.target.value; renderItems(); }));
   $('#csv').addEventListener('click',()=>exportCsv(list));
+  $('#moreBtn').onclick=()=>{ S.moreOpts=!S.moreOpts; renderItems(); };
   const gs=$('#goSort'); if(gs) gs.onclick=()=>{ S.tab='sort'; render(); };
   wireRows($('#view'));
 }
@@ -398,8 +405,20 @@ function renderOrders(){
     return true;
   });
   const un=unsortedItems().length;
-  $('#view').innerHTML = `${un?`<div class="banner"><span>${un} item${un===1?' needs':'s need'} a trade or project.</span><button class="btn sm" id="goSort">Sort them</button></div>`:''}
-    <details class="keyx"><summary>What do the statuses mean?</summary><dl>
+  $('#view').innerHTML = `${un?`<button class="nudge" id="goSort">⚠ ${un} item${un===1?' needs':'s need'} sorting →</button>`:''}
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search vendor, PO #, tracking, item…" value="${esc(S.q)}">
+      <select id="fProj"><option value="">All projects</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
+      <select id="fStatus"><option value="open" ${S.fStatus==='open'?'selected':''}>Open (not delivered)</option><option value="" ${S.fStatus===''?'selected':''}>Any status</option>${STATUSES.map(s=>`<option ${s===S.fStatus?'selected':''}>${s}</option>`).join('')}</select>
+    </div>
+    <div class="stats"><span><b>${list.length}</b> order${list.length===1?'':'s'}</span></div>
+    ${list.map(o=>{ const its=S.items.filter(i=>i.order_id===o.id); const projs=[...new Set(its.map(itemProject).filter(Boolean))].map(id=>(projBy(id)||{}).name);
+      const tot=o.total ?? (its.some(i=>i.amount!=null&&i.amount!=='') ? its.reduce((a,i)=>a+(Number(i.amount)||0),0) : null);
+      return `<div class="order" data-open="${o.id}"><div class="order-top"><span class="v">${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>
+        <span class="${stCls(o.status)}">${esc(o.status)}</span><b>${money(tot)}</b></div>
+        <div class="meta"><span>${projs.length?esc(projs.join(', ')):'<span style="color:var(--warn)">No project yet</span>'}</span>${o.eta&&OPEN_STATUSES.includes(o.status)?`<span>Expected ${fmtDate(o.eta)}</span>`:o.order_date?`<span>Ordered ${fmtDate(o.order_date)}</span>`:''}</div>
+        <div class="lines">${esc(its.slice(0,2).map(i=>i.description).join(' · '))}${its.length>2?` + ${its.length-2} more`:''}</div></div>`; }).join('') || '<div class="empty-state"><b>No orders match</b></div>'}
+    <details class="keyx" style="margin:18px 2px 30px"><summary>What do the statuses mean?</summary><dl>
       <dt><span class="st st-Quoted">Quoted</span></dt><dd>We have a price. Nothing is ordered yet.</dd>
       <dt><span class="st st-Ordered">Ordered</span></dt><dd>Placed with the vendor, not shipped yet.</dd>
       <dt><span class="st st-Backordered">Backordered</span></dt><dd>The vendor says it’s delayed.</dd>
@@ -409,18 +428,7 @@ function renderOrders(){
       <dt><span class="st st-Installed">Installed</span></dt><dd>Put in at the job.</dd>
       <dt><span class="st st-Returned">Returned</span> <span class="st st-Cancelled">Cancelled</span></dt><dd>Sent back or never coming.</dd>
     </dl><div style="margin-top:8px">Click any order to change its status, tracking or expected date.</div></details>
-    <div class="filters">
-      <input type="search" id="q" placeholder="Search vendor, PO #, tracking, item…" value="${esc(S.q)}">
-      <select id="fProj"><option value="">All projects</option>${projOptions(S.fProj,{blank:'All projects',all:false}).replace(/^<option value="">All projects<\/option>/,'')}</select>
-      <select id="fStatus"><option value="open" ${S.fStatus==='open'?'selected':''}>Open (not delivered)</option><option value="" ${S.fStatus===''?'selected':''}>Any status</option>${STATUSES.map(s=>`<option ${s===S.fStatus?'selected':''}>${s}</option>`).join('')}</select>
-    </div>
-    <div class="stats"><span><b>${list.length}</b> order${list.length===1?'':'s'}</span></div>
-    ${list.map(o=>{ const its=S.items.filter(i=>i.order_id===o.id); const projs=[...new Set(its.map(itemProject).filter(Boolean))].map(id=>(projBy(id)||{}).name);
-      const tot=o.total ?? its.reduce((a,i)=>a+(Number(i.amount)||0),0);
-      return `<div class="order" data-open="${o.id}"><div class="order-top"><span class="v">${esc(o.vendor||'Unknown vendor')}${o.order_no?' · #'+esc(o.order_no):''}</span>
-        <span class="${stCls(o.status)}">${esc(o.status)}</span><b>${money(tot)}</b></div>
-        <div class="meta">${o.order_date?`<span>${fmtDate(o.order_date)}</span>`:''}<span>${projs.length?esc(projs.join(', ')):'⚠ No project'}</span><span>${its.length} item${its.length===1?'':'s'}</span>${o.eta?`<span>ETA ${fmtDate(o.eta)}</span>`:''}${o.tracking?`<span>Tracking ${esc(o.tracking)}</span>`:''}</div>
-        <div class="lines">${esc(its.slice(0,3).map(i=>i.description).join(' · '))}${its.length>3?' …':''}</div></div>`; }).join('') || '<div class="empty-state"><b>No orders match</b></div>'}`;
+`;
   const qi=$('#q'); qi.addEventListener('input',()=>{ S.q=qi.value; clearTimeout(qi._t); qi._t=setTimeout(()=>{ const p=qi.selectionStart; renderOrders(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); },250); });
   ['fProj','fStatus'].forEach(id=>$('#'+id).addEventListener('change',e=>{ S[id]=e.target.value; renderOrders(); }));
   const gs=$('#goSort'); if(gs) gs.onclick=()=>{ S.tab='sort'; render(); };
