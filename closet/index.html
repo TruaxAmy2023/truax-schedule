@@ -124,6 +124,13 @@
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
   .err{color:var(--danger);font-size:13px;margin-top:6px;min-height:1em}
+  .pin{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;color:var(--accent);background:var(--accent-soft);padding:1px 7px;border-radius:6px;font-size:14px}
+  .pin-big{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:40px;letter-spacing:.12em;text-align:center;color:var(--accent);margin:12px 0}
+  .pin-input{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:40px;letter-spacing:.4em;text-align:center;padding:14px}
+  .photo-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1.5px dashed var(--line);border-radius:10px;padding:14px;cursor:pointer;color:var(--accent);font-weight:600;background:var(--bg)}
+  .photo-btn img{max-width:100%;max-height:220px;border-radius:8px}
+  .big-photo{max-width:100%;max-height:60vh;border-radius:10px}
+  .confirm-card{border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;text-align:center}
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
   @media(max-width:520px){ .actions .btn{flex:1} .count-row{grid-template-columns:1fr 54px 70px; } .count-row .btn{grid-column:1 / -1} }
@@ -239,7 +246,7 @@ function parseScan(text){
   const s=String(text||'').trim(); if(!s) return null;
   const m=s.match(/#item-([A-Za-z0-9]+)/i);
   const code=(m?m[1]:s).toUpperCase();
-  const hit = S.items.find(i=>codeOf(i)===code) || S.items.find(i=>String(i.barcode||'').trim().toUpperCase()===s.toUpperCase());
+  const hit = (/^\d{4}$/.test(s) && S.items.find(i=>String(i.pin||'')===s)) || S.items.find(i=>codeOf(i)===code) || S.items.find(i=>String(i.barcode||'').trim().toUpperCase()===s.toUpperCase());
   return hit || null;
 }
 const BARCODE_OK = v => /^[\x20-\x7E]{1,40}$/.test(v);
@@ -292,6 +299,7 @@ function renderShell(){
       <div class="top">
         <h1>Storage Closet</h1>
         <span class="who">${esc(S.me)} · <button id="chName">change</button></span>
+        <button class="btn" id="pinBtn" style="font-weight:600">#&nbsp;Enter code</button>
         <button class="btn out" id="takeBtn">Take something out</button>
         <button class="btn primary" id="addBtn">+ Add item</button>
       </div>
@@ -307,6 +315,7 @@ function renderShell(){
   document.querySelectorAll('.tab[data-tab]').forEach(t=>t.addEventListener('click', ()=>{ S.tab=t.dataset.tab; S.outMode=false; S.focus=null; clearHash(); render(); }));
   $('#addBtn').addEventListener('click', openAdd);
   $('#takeBtn').addEventListener('click', ()=>enterOutMode());
+  $('#pinBtn').addEventListener('click', ()=>openPinEntry());
   $('#chName').addEventListener('click', openName);
   $('#view').addEventListener('click', onViewClick);
 }
@@ -345,7 +354,7 @@ function renderItems(){
     else if(S.project) list=list.filter(i=>i.project===S.project);
     if(S.outMode) list=list.filter(i=>i.qty>0);
     else if(!S.showEmpty && !q) list=list.filter(i=>i.qty>0);
-    if(q) list=list.filter(i=>[i.name,i.project,i.location,i.notes,codeOf(i),i.barcode].some(f=>norm(f).includes(q)));
+    if(q) list=list.filter(i=>[i.name,i.project,i.location,i.notes,codeOf(i),i.barcode,i.pin].some(f=>norm(f).includes(q)));
   }
   S._shown=list;
 
@@ -425,7 +434,7 @@ function itemCard(i){
   const inBtn=`<button class="btn in" data-act="in" data-id="${esc(i.id)}">＋ In</button>`;
   const outBtn=`<button class="btn out" data-act="out" data-id="${esc(i.id)}" ${i.qty>0?'':'disabled'}>− Out</button>`;
   return `<div class="item ${i.qty<=0&&!S.focus?'empty':''} ${S.focus===codeOf(i)?'focus':''}">
-    <div><div class="name">${esc(i.name)} <span class="code">${esc(codeOf(i))}</span></div></div>
+    <div><div class="name">${i.pin?`<span class="pin">#${esc(i.pin)}</span> `:''}${esc(i.name)} <span class="code">${esc(codeOf(i))}</span></div></div>
     <div class="qty"><b>${i.qty}</b><span>on hand</span></div>
     <div class="meta">
       ${zoneOf(i.project)
@@ -456,7 +465,7 @@ function logRow(e){
   return `<div class="log-row">
     <span class="badge ${esc(e.type)}">${label}</span>
     <div><div class="log-main">${main}</div>${sub?`<div class="log-sub">${sub}</div>`:''}</div>
-    <div class="when">${esc(fmtWhen(e.at))}<br>${esc(e.by_name||'Someone')}</div>
+    <div class="when">${esc(fmtWhen(e.at))}<br>${esc(e.by_name||'Someone')}${e.photo_id?`<br><button class="btn ghost sm" data-act="photo" data-photo="${esc(e.photo_id)}" aria-label="View photo">📷 Photo</button>`:''}</div>
   </div>`;
 }
 
@@ -585,6 +594,7 @@ function labelQr(doc, it, x, y, W, H, url, line1, line2, line3, code){
   if(line2){ doc.text(doc.splitTextToSize(String(line2), tw)[0], tx, ty); ty+=0.12; }
   if(line3){ doc.text(doc.splitTextToSize(String(line3), tw)[0], tx, ty); }
   if(code){ doc.setFont('courier','bold'); doc.setFontSize(8); doc.text(code, tx, y+H-0.12); }
+  if(it && it.pin){ doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.text('#'+it.pin, x+W-0.08, y+H-0.1, {align:'right'}); }
 }
 function makeItemLabels(items, kind){
   if(!items.length){ toast('No items to label.'); return; }
@@ -593,7 +603,8 @@ function makeItemLabels(items, kind){
     if(kind==='qr') labelQr(doc,it,x,y,W,H,itemUrl(it),it.name,it.project,locOf(it)?'Loc: '+locOf(it):'',codeOf(it));
     else {
       const pad=0.1, tw=W-pad*2;
-      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text(doc.splitTextToSize(String(it.name||''), tw)[0], x+pad, y+0.16);
+      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text(doc.splitTextToSize(String(it.name||''), tw-0.55)[0], x+pad, y+0.16);
+      if(it.pin){ doc.setFontSize(12); doc.text('#'+it.pin, x+W-pad, y+0.18, {align:'right'}); }
       doc.setFont('helvetica','normal'); doc.setFontSize(6.5);
       const sub=[it.project, locOf(it)?('Loc: '+locOf(it)):''].filter(Boolean).join('  ·  ');
       if(sub) doc.text(doc.splitTextToSize(sub, tw)[0], x+pad, y+0.28);
@@ -621,6 +632,7 @@ function makeDoorSign(){
   doc.setFont('helvetica','normal'); doc.setFontSize(16);
   doc.text('Point your phone camera here, find the item, tap  − Out.', 4.25, 8.1, {align:'center'});
   doc.text('Putting something back or adding new stock?  Tap  + In.', 4.25, 8.5, {align:'center'});
+  doc.setFont('helvetica','bold'); doc.text('No signal for the QR?  Tap  # Enter code  and type the 4 digits on the box.', 4.25, 8.9, {align:'center'}); doc.setFont('helvetica','normal');
   doc.setFontSize(12); doc.setTextColor(110);
   doc.text('Every entry is logged with your name. Counts are checked regularly.', 4.25, 9.3, {align:'center'});
   doc.text(APP_URL, 4.25, 9.7, {align:'center'});
@@ -665,9 +677,11 @@ function openAdd(){
         <div class="field"><label>Barcode / Part #</label><input name="barcode" maxlength="40" placeholder="Optional"></div>
       </div>
       <div class="field"><label>Notes</label><textarea name="notes" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
+      ${photoField()}
       <div class="err" id="err"></div>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Add item</button></div>
     </form>`, (m, close)=>{
+      const photo=wirePhoto(m);
       m.querySelector('#f').addEventListener('submit', async e=>{
         e.preventDefault();
         const fd=new FormData(e.target), err=m.querySelector('#err');
@@ -678,11 +692,14 @@ function openAdd(){
         if(barcode && !BARCODE_OK(barcode)){ err.textContent='Barcode can use letters, numbers and standard symbols only (up to 40).'; return; }
         if(barcode && S.items.some(x=>String(x.barcode||'').trim().toUpperCase()===barcode.toUpperCase())){ err.textContent='Another item already uses that barcode.'; return; }
         if(S.items.find(i=>norm(i.name)===norm(name) && norm(i.project)===norm(project))){ err.textContent='That item is already listed for this project — use “+ In” on it instead.'; return; }
-        const b=m.querySelector('[type=submit]'); b.disabled=true;
+        if(!photo.get()){ err.textContent='Take a photo of the box first.'; return; }
+        const b=m.querySelector('[type=submit]'); b.disabled=true; b.textContent='Saving…';
         try{
-          await rpc('closet_add_item', {p_pass:S.pass, p_name:name, p_project:project, p_location:location, p_notes:notes, p_barcode:barcode, p_qty:qty, p_by:S.me});
-          close(); toast(`Added ${qty} × ${name}`); refresh();
-        }catch(ex){ b.disabled=false; err.textContent=ex.message.includes('closet_items_barcode_uq')?'Another item already uses that barcode.':ex.message; }
+          const pid=await rpc('closet_add_photo', {p_pass:S.pass, p_data:photo.get(), p_by:S.me});
+          const newId=await rpc('closet_add_item', {p_pass:S.pass, p_name:name, p_project:project, p_location:location, p_notes:notes, p_barcode:barcode, p_qty:qty, p_by:S.me});
+          await rpc('closet_attach_photo', {p_pass:S.pass, p_item:newId, p_photo:pid, p_by:S.me});
+          close(); refresh().then(()=>{ const it=itemById(newId); if(it&&it.pin) showPinToast(it); else toast(`Added ${qty} × ${name}`); });
+        }catch(ex){ b.disabled=false; b.textContent='Add item'; err.textContent=ex.message.includes('closet_items_barcode_uq')?'Another item already uses that barcode.':ex.message; }
       });
     });
 }
@@ -696,20 +713,26 @@ function openMove(id, type){
     <form id="f">
       <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" step="1" ${isIn?'':`max="${have}"`} value="1" required inputmode="numeric"></div>
       <div class="field"><label>Note</label><input name="note" maxlength="300" placeholder="${isIn?'e.g. Delivered by Ferguson':'e.g. To job site for install'}"></div>
+      ${photoField()}
       <div class="hint">Logged as ${esc(S.me)}.</div>
       <div class="err" id="err"></div>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn ${isIn?'in':'out'}" type="submit" style="font-weight:600">${isIn?'Log in':'Log out'}</button></div>
     </form>`, (m, close)=>{
+      const photo=wirePhoto(m);
       m.querySelector('#f').addEventListener('submit', async e=>{
         e.preventDefault();
         const fd=new FormData(e.target), err=m.querySelector('#err');
         const qty=Math.floor(Number(fd.get('qty'))), note=String(fd.get('note')).trim();
         if(!(qty>0)){ err.textContent='Quantity must be at least 1.'; return; }
-        const b=m.querySelector('[type=submit]'); b.disabled=true;
+        if(!isIn && qty>onHand(id)){ err.textContent=`Only ${onHand(id)} on hand.`; return; }
+        if(!photo.get()){ err.textContent='Take a photo of the box first.'; return; }
+        const b=m.querySelector('[type=submit]'); b.disabled=true; const lbl=b.textContent; b.textContent='Saving…';
         try{
+          const pid=await rpc('closet_add_photo', {p_pass:S.pass, p_data:photo.get(), p_by:S.me});
           await rpc('closet_move', {p_pass:S.pass, p_item:id, p_type:type, p_qty:qty, p_note:note, p_by:S.me});
+          await rpc('closet_attach_photo', {p_pass:S.pass, p_item:id, p_photo:pid, p_by:S.me});
           close(); toast(`${isIn?'Checked in':'Took out'} ${qty} × ${i.name}`); refresh();
-        }catch(ex){ b.disabled=false; err.textContent=ex.message; }
+        }catch(ex){ b.disabled=false; b.textContent=lbl; err.textContent=ex.message; }
       });
     });
 }
@@ -722,19 +745,121 @@ function openAllOut(project){
     <div class="sub">${esc(project)} — logs everything below as out, under ${esc(S.me)}.</div>
     <div class="panel" style="margin:0 0 12px">${list.map(i=>`<div class="log-row" style="grid-template-columns:1fr auto"><div>${esc(i.name)}<div class="log-sub">${esc(i.location||'')}</div></div><b>${i.qty}</b></div>`).join('')}</div>
     <form id="f"><div class="field"><label>Note</label><input name="note" maxlength="300" placeholder="e.g. To job site for install"></div>
+    ${photoField('Photo of the kit')}
     <div class="err" id="err"></div>
     <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn out" type="submit" style="font-weight:600">Take all ${list.length} out</button></div></form>`,
   (m, close)=>{
+    const photo=wirePhoto(m);
     m.querySelector('#f').addEventListener('submit', async e=>{
       e.preventDefault();
+      if(!photo.get()){ m.querySelector('#err').textContent='Take a photo of the kit first.'; return; }
       const note=String(new FormData(e.target).get('note')).trim(); const b=m.querySelector('[type=submit]'); b.disabled=true;
-      let done=0;
+      let done=0, pid=null;
+      try{ pid=await rpc('closet_add_photo', {p_pass:S.pass, p_data:photo.get(), p_by:S.me}); }
+      catch(ex){ m.querySelector('#err').textContent=ex.message; b.disabled=false; return; }
       for(const i of list){
-        try{ await rpc('closet_move', {p_pass:S.pass, p_item:i.id, p_type:'out', p_qty:i.qty, p_note:note||('Kit: '+project), p_by:S.me}); done++; }
+        try{ await rpc('closet_move', {p_pass:S.pass, p_item:i.id, p_type:'out', p_qty:i.qty, p_note:note||('Kit: '+project), p_by:S.me});
+             await rpc('closet_attach_photo', {p_pass:S.pass, p_item:i.id, p_photo:pid, p_by:S.me}); done++; }
         catch(ex){ m.querySelector('#err').textContent=`Stopped after ${done}: ${ex.message}`; b.disabled=false; refresh(); return; }
       }
       close(); toast(`Took out ${done} item${done===1?'':'s'} for ${project}`); refresh();
     });
+  });
+}
+
+/* ===== photos ===== */
+function photoField(label){
+  return `<div class="field photo-field"><label>${esc(label||'Photo of the box')} <span style="color:var(--danger)">*</span></label>
+    <label class="photo-btn"><input type="file" accept="image/*" capture="environment" data-photo-input hidden>
+      <span data-photo-ph>📷 Tap to take a photo</span><img data-photo-prev alt="" hidden></label>
+    <div class="hint">Required. Shows what left or came in, and who handled it.</div></div>`;
+}
+function wirePhoto(m){
+  let data=null;
+  const inp=m.querySelector('[data-photo-input]'), prev=m.querySelector('[data-photo-prev]'), ph=m.querySelector('[data-photo-ph]');
+  inp.addEventListener('change', async ()=>{
+    const f=inp.files&&inp.files[0]; if(!f) return;
+    ph.textContent='Processing photo…';
+    try{ data=await compressImage(f); prev.src=data; prev.hidden=false; ph.textContent='Retake photo'; }
+    catch(_){ data=null; prev.hidden=true; ph.textContent='Couldn’t read that photo — tap to try again'; }
+  });
+  return { get:()=>data };
+}
+async function compressImage(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=url; });
+    const max=720, s=Math.min(1, max/Math.max(img.naturalWidth, img.naturalHeight));
+    const c=document.createElement('canvas'); c.width=Math.round(img.naturalWidth*s); c.height=Math.round(img.naturalHeight*s);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    let q=0.6, d=c.toDataURL('image/jpeg',q);
+    while(d.length>350000 && q>0.25){ q-=0.1; d=c.toDataURL('image/jpeg',q); }
+    return d;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function openPhoto(pid){
+  modal(`<h2>Photo</h2><div class="qr-box" id="ph">Loading…</div><div class="modal-actions"><button class="btn" data-close>Close</button></div>`,
+    async (m)=>{ try{ const d=await rpc('closet_photo',{p_pass:S.pass,p_id:pid}); m.querySelector('#ph').innerHTML = d ? `<img src="${esc(d)}" alt="Box photo" class="big-photo">` : 'Photo not found.'; }
+      catch(ex){ m.querySelector('#ph').textContent=ex.message; } });
+}
+function showPinToast(it){
+  modal(`<h2>Added: ${esc(it.name)}</h2><div class="sub">Write this code on the box (or print a label):</div>
+    <div class="pin-big">#${esc(it.pin)}</div>
+    <div class="modal-actions"><button class="btn" data-act-local="label">Print label</button><button class="btn primary" data-close>Done</button></div>`,
+    (m,close)=>{ m.querySelector('[data-act-local=label]').addEventListener('click', ()=>{ close(); openLabel(it.id); }); });
+}
+
+/* ===== 4-digit code entry ===== */
+function openPinEntry(){
+  modal(`<h2>Enter box code</h2><div class="sub">Type the 4-digit number written on the box.</div>
+    <form id="f"><input id="pin" class="pin-input" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0000">
+    <div class="err" id="err"></div>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Find box</button></div></form>`,
+  (m, close)=>{
+    const inp=m.querySelector('#pin'), err=m.querySelector('#err');
+    const go=()=>{
+      const v=inp.value.replace(/\D/g,'');
+      if(v.length!==4){ err.textContent='Codes are 4 digits.'; return; }
+      const it=S.items.find(i=>String(i.pin||'')===v);
+      if(!it){ err.textContent=`No box has code ${v}. Check the number and try again.`; inp.select(); return; }
+      close(); openPinConfirm(it.id);
+    };
+    inp.addEventListener('input', ()=>{ inp.value=inp.value.replace(/\D/g,'').slice(0,4); err.textContent=''; if(inp.value.length===4) go(); });
+    m.querySelector('#f').addEventListener('submit', e=>{ e.preventDefault(); go(); });
+  });
+}
+function openPinConfirm(id){
+  const i=itemById(id); if(!i) return;
+  const have=onHand(id);
+  modal(`<h2>Is this the right box?</h2>
+    <div class="confirm-card">
+      <div class="pin-big" style="font-size:28px;margin:0">#${esc(i.pin)}</div>
+      <div class="name" style="margin-top:6px">${esc(i.name)}</div>
+      <div class="log-sub">${esc(i.project||'No project')} · ${esc(typeof locOf==='function'&&locOf(i)?locOf(i):(i.location||'No location'))} · <b>${have}</b> on hand</div>
+      ${i.notes?`<div class="log-sub">${esc(i.notes)}</div>`:''}
+      <div class="qr-box" id="lastph" style="min-height:90px">Loading last photo…</div>
+      <div class="log-sub" id="lastcap" style="text-align:center"></div>
+    </div>
+    <div class="err" id="err"></div>
+    <div class="modal-actions" style="justify-content:space-between">
+      <button class="btn ghost" id="no">No, wrong box</button>
+      <span style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn in" id="putback">＋ Putting back</button>
+        <button class="btn out" id="takeout" ${have>0?'':'disabled'}>− Taking out</button>
+      </span>
+    </div>`,
+  async (m, close)=>{
+    m.querySelector('#no').addEventListener('click', ()=>{ close(); openPinEntry(); });
+    m.querySelector('#putback').addEventListener('click', ()=>{ close(); openMove(id,'in'); });
+    m.querySelector('#takeout').addEventListener('click', ()=>{ close(); openMove(id,'out'); });
+    if(have<=0) m.querySelector('#err').textContent='None on hand, so this box can only be put back.';
+    try{
+      const p=await rpc('closet_item_photo', {p_pass:S.pass, p_item:id});
+      const box=m.querySelector('#lastph');
+      if(p && p.data){ box.innerHTML=`<img src="${esc(p.data)}" alt="Last photo of this box" class="big-photo">`;
+        m.querySelector('#lastcap').textContent=`Last photo: ${p.type==='out'?'taken out':'checked in'} by ${p.by||'someone'}, ${fmtWhen(p.at)}`; }
+      else box.textContent='No photo of this box yet — one will be taken now.';
+    }catch(_){ m.querySelector('#lastph').textContent='Couldn’t load the last photo.'; }
   });
 }
 
@@ -1029,6 +1154,7 @@ function onViewClick(e){
   if(a==='in'||a==='out') openMove(id,a);
   else if(a==='edit') openEdit(id);
   else if(a==='label') openLabel(id);
+  else if(a==='photo') openPhoto(b.dataset.photo);
   else if(a==='hist'){ S.openHist.has(id)?S.openHist.delete(id):S.openHist.add(id); renderItems(); }
   else if(a==='where'||a==='whereproj'){
     e.preventDefault();
