@@ -961,6 +961,11 @@
   .search-chip{font-family:'Inter',sans-serif; font-size:11.5px; border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:999px; padding:3px 10px; cursor:pointer;}
   .search-chip.active{background:var(--accent); border-color:var(--accent); color:#fff;}
   .search-result-snippet--file{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;}
+  .dbx-foot{font-size:11px; color:var(--ink-faint); padding:6px 10px 2px;}
+  .dbx-update-btn{font:inherit; font-size:11px; background:none; border:none; padding:0; color:var(--accent); cursor:pointer; text-decoration:underline;}
+  .dbx-open-hint{flex:none; margin-left:auto; font-size:10.5px; font-weight:500; color:var(--ink-faint);}
+  .dbx-status-toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:200; background:var(--ink); color:var(--surface); font-size:13px; padding:9px 16px; border-radius:8px; box-shadow:var(--shadow); max-width:90vw;}
+  .dbx-status-toast[hidden]{display:none;}
   .search-hint{font-size:11px; color:var(--ink-faint); padding:8px 10px 2px; border-top:1px solid var(--line); margin-top:4px;}
   @media (hover:none){ .search-hint{display:none;} }
   .item-card.search-flash{animation:searchFlash 2.4s ease-out;}
@@ -11297,6 +11302,107 @@
   };
 
   var STORAGE_BUCKET = 'schedule-files';
+
+  // ---- Dropbox file list (the Jeff file finder's index) ----------------
+  // The list names client jobs and addresses, so it's stored encrypted and
+  // the key is only handed out by the database to someone with the team
+  // passcode. Field and client views never load it.
+  function dbxB64(s){ var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  var dbxKeyPromise = null;
+  function dbxKey(){
+    if (!dbxKeyPromise){
+      dbxKeyPromise = authReady.then(function(){
+        if (!sb || !signedIn || IS_READONLY_VIEW) throw new Error('not_signed_in');
+        return sb.rpc('dbx_index_key', {p_pass: getPass()});
+      }).then(function(res){
+        if (res.error || !res.data) throw new Error('no_key');
+        return window.crypto.subtle.importKey('raw', dbxB64(res.data), 'AES-GCM', false, ['encrypt', 'decrypt']);
+      });
+      dbxKeyPromise.catch(function(){ dbxKeyPromise = null; });
+    }
+    return dbxKeyPromise;
+  }
+  function dbxPipe(buf, stream){
+    return new Response(new Blob([buf]).stream().pipeThrough(stream)).arrayBuffer();
+  }
+  function dbxPointer(){
+    return sb.from('docs').select('data').eq('collection', 'dropboxIndex').eq('doc_id', 'current').maybeSingle()
+      .then(function(r){ return (r && r.data && r.data.data) || null; });
+  }
+  window.__dbxAvailable = function(){
+    return !!(sb && signedIn && !IS_READONLY_VIEW && window.crypto && window.crypto.subtle && window.DecompressionStream);
+  };
+  // part: 'names' (file and folder names) or 'caps' (photo captions)
+  window.__dbxLoad = function(part){
+    var key;
+    return dbxKey().then(function(k){ key = k; return dbxPointer(); }).then(function(p){
+      if (!p || !p[part]) throw new Error('no_index');
+      return fetch(p[part]).then(function(r){ if (!r.ok) throw new Error('download ' + r.status); return r.arrayBuffer(); })
+        .then(function(buf){
+          var u = new Uint8Array(buf);
+          return window.crypto.subtle.decrypt({name: 'AES-GCM', iv: u.slice(0, 12)}, key, u.slice(12));
+        })
+        .then(function(gz){ return dbxPipe(gz, new DecompressionStream('gzip')); })
+        .then(function(raw){ var d = JSON.parse(new TextDecoder().decode(raw)); d.pointer = p; return d; });
+    });
+  };
+  // Replace the list with a fresh index.json + captions.json from the
+  // Dropbox Search folder (same rules as Jeff: Projects and Product Info only,
+  // sensitive file names left out).
+  var DBX_BLOCK = ['password', 'passwd', 'i-9', 'w-4', 'w4 ', 'w-9', 'ssn', 'social security', 'id renewal', 'drivers license', "driver's license", 'routing', 'wire info'];
+  window.__dbxPublish = function(indexText, capsText, progress){
+    progress = progress || function(){};
+    var key, idx, caps, names, capsOut, stamp = Date.now().toString(36), urls = {}, old;
+    return dbxKey().then(function(k){
+      key = k;
+      progress('Reading the file list…');
+      idx = JSON.parse(indexText);
+      caps = capsText ? JSON.parse(capsText) : {};
+      if (!idx || !Array.isArray(idx.files)) throw new Error('That index.json doesn\u2019t look like Jeff\u2019s file list.');
+      var dirs = {}, dirList = [], f = [], c = [];
+      idx.files.forEach(function(r){
+        var rel = String(r[0] || '').replace(/\\/g, '/');
+        if (rel.indexOf('/') === -1) return;
+        var top = rel.split('/')[0];
+        if (top !== 'Projects' && top !== 'Product Info') rel = 'Projects/' + rel;
+        var low = rel.toLowerCase();
+        for (var i = 0; i < DBX_BLOCK.length; i++) if (low.indexOf(DBX_BLOCK[i]) !== -1) return;
+        var cut = rel.lastIndexOf('/'), d = rel.slice(0, cut);
+        if (!(d in dirs)){ dirs[d] = dirList.length; dirList.push(d); }
+        var cap = caps[r[0]] || caps[rel];
+        if (cap) c.push([f.length, String(cap)]);
+        f.push([dirs[d], rel.slice(cut + 1), +r[1] || 0, Math.round(+r[2] || 0)]);
+      });
+      names = {built: idx.built, dirs: dirList, f: f};
+      capsOut = {built: idx.built, c: c};
+      progress('Locking and uploading ' + f.length.toLocaleString() + ' files…');
+      function seal(obj){
+        return dbxPipe(new TextEncoder().encode(JSON.stringify(obj)), new CompressionStream('gzip')).then(function(gz){
+          var iv = window.crypto.getRandomValues(new Uint8Array(12));
+          return window.crypto.subtle.encrypt({name: 'AES-GCM', iv: iv}, key, gz).then(function(ct){
+            var out = new Uint8Array(12 + ct.byteLength); out.set(iv, 0); out.set(new Uint8Array(ct), 12); return out;
+          });
+        });
+      }
+      function put(part, bytes){
+        var path = 'dbx-index/' + stamp + '-' + part + '.bin';
+        return sb.storage.from(STORAGE_BUCKET).upload(path, new Blob([bytes], {type: 'application/octet-stream'}), {contentType: 'application/octet-stream', upsert: false})
+          .then(function(res){ if (res.error) throw res.error; urls[part] = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path).data.publicUrl; });
+      }
+      return dbxPointer().then(function(p){ old = p; })
+        .then(function(){ return seal(names); }).then(function(b){ return put('names', b); })
+        .then(function(){ return seal(capsOut); }).then(function(b){ return put('caps', b); });
+    }).then(function(){
+      var data = {names: urls.names, caps: urls.caps, built: idx.built, files: names.f.length, captions: capsOut.c.length, updatedAt: new Date().toISOString()};
+      return writeRpc('docs_set', {p_collection: 'dropboxIndex', p_doc_id: 'current', p_data: data}).then(function(){ return data; });
+    }).then(function(data){
+      // Tidy up the previous copy (best effort).
+      var gone = [];
+      if (old) ['names', 'caps'].forEach(function(k){ var m = /\/schedule-files\/(dbx-index\/[^?]+)$/.exec(old[k] || ''); if (m) gone.push(m[1]); });
+      if (gone.length) sb.storage.from(STORAGE_BUCKET).remove(gone).catch(function(){});
+      return data;
+    });
+  };
   var assetsCapability = {
     upload: function(file, opts){
       if (!sb) return Promise.reject({code: 'not_granted'});
@@ -17076,10 +17182,13 @@
       out += '</div>';
     });
     if (wantFiles) out += '<div id="search-files-group"></div>';
+    var wantDbx = wantFiles && window.__dbxAvailable && window.__dbxAvailable();
+    if (wantDbx) out += '<div id="search-dbx-group"></div>';
     out += '<div class="search-hint">↑ ↓ to move · Enter to open · Esc to close</div>';
     panel.innerHTML = out;
     panel.hidden = false;
     if (wantFiles) scheduleFileSearch(query, tokens, !pids.length);
+    if (wantDbx) scheduleDbxSearch(query, tokens);
   }
 
 
@@ -17163,6 +17272,301 @@
     }, function(){ fileIndexRunning = false; });
   }
 
+  // ---------- Dropbox file list (Jeff's index of Projects + Product Info) ----------
+  // Team only. Matches file and folder names, plus AI captions for photos.
+  // Results open the file in Dropbox.
+  var dbx = {names: null, caps: null, loading: null, capsLoading: null, err: '', status: ''};
+  var DBX_STOP = {};
+  ('a an the for of at in on to me my our pull up give show find get need please can you i is are with from and or all any about ' +
+   'file files folder folders docs doc document documents that it its name named not this those these there which where was were be been am just also here one ones')
+    .split(' ').forEach(function(w){ DBX_STOP[w] = 1; });
+  var DBX_SYN = [
+    ['fountain', 'bubbler', 'drinking', 'ezh2o'], ['toilet', 'wc', 'commode', 'seat', 'cistern', 'water closet'],
+    ['sink', 'lavatory', 'basin', 'lav'], ['faucet', 'tap', 'mixer'], ['tile', 'grout', 'porcelain'],
+    ['hvac', 'furnace', 'condenser', 'minisplit', 'mini split'], ['water heater', 'heater', 'tankless'],
+    ['refrigerator', 'fridge', 'refrig', 'freezer'], ['oven', 'wall oven'], ['range', 'cooktop', 'stove'],
+    ['washer', 'dryer', 'laundry'], ['crown', 'molding', 'moulding', 'cornice'], ['hall', 'hallway', 'corridor'],
+    ['bath', 'bathroom'], ['light', 'lighting', 'fixture'], ['shower', 'showerhead']
+  ];
+  var DBX_DOCTYPES = [
+    {trig: ['po', 'purchase', 'order'], path: ['purchase order', 'purchasing', ' po ']},
+    {trig: ['spec', 'specification', 'cutsheet', 'datasheet', 'install', 'installation', 'manual'], path: ['spec', 'cut sheet', 'install', 'datasheet', 'submittal']},
+    {trig: ['receipt'], path: ['receipt']},
+    {trig: ['permit', 'inspection'], path: ['permit', 'inspection']},
+    {trig: ['quote', 'proposal', 'estimate', 'bid'], path: ['quote', 'proposal', 'estimate', ' bid']},
+    {trig: ['invoice'], path: ['invoice']},
+    {trig: ['schedule'], path: ['schedule']},
+    {trig: ['plan', 'drawing', 'elevation'], path: ['plan', 'drawing', 'elevation', 'permit set', 'current set']}
+  ];
+  var DBX_PHOTO_RE = /^(photo|picture|pic|image|video|photograph|vid)$/;
+  var DBX_MEDIA_RE = /\.(jpe?g|png|heic|heif|webp|gif|mov|mp4|m4v)$/i;
+
+  function dbxNorm(s){
+    return ' ' + String(s || '').toLowerCase().replace(/\u2019/g, "'").replace(/'s\b/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  }
+  function dbxWord(t){ return (t.length > 3 && /s$/.test(t) && !/ss$/.test(t)) ? t.slice(0, -1) : t; }
+  function dbxHas(hay, w){ return hay.indexOf(' ' + w) !== -1; }
+
+  function dbxPrepare(d){
+    var dirLow = d.dirs.map(dbxNorm), jobOf = [], jobs = {};
+    d.dirs.forEach(function(dir, i){
+      var parts = dir.split('/');
+      var job = parts[0] === 'Projects' && parts.length > 1 ? parts[1] : '';
+      jobOf[i] = job;
+      if (job && !jobs[job]){
+        var dash = job.indexOf('-');
+        jobs[job] = {name: job, words: dbxNorm(job).trim().split(' '), prefix: dbxNorm(dash > 0 ? job.slice(0, dash) : job).trim(), addr: dash > 0 ? dbxNorm(job.slice(dash + 1)).trim() : ''};
+      }
+    });
+    d.dirLow = dirLow; d.jobOf = jobOf; d.jobs = jobs;
+    d.nameLow = d.f.map(function(x){ return dbxNorm(x[1]); });
+    d.media = d.f.map(function(x){ return DBX_MEDIA_RE.test(x[1]); });
+    return d;
+  }
+  function dbxEnsure(){
+    if (dbx.names || dbx.loading || !window.__dbxAvailable || !window.__dbxAvailable()) return dbx.loading;
+    dbx.err = '';
+    dbx.loading = window.__dbxLoad('names').then(function(d){
+      dbx.names = dbxPrepare(d);
+      dbx.loading = null;
+      // Photo captions are bigger; fetch them after the names are ready.
+      dbx.capsLoading = window.__dbxLoad('caps').then(function(c){
+        if (c.built !== dbx.names.built) return;
+        var low = {};
+        (c.c || []).forEach(function(p){ low[p[0]] = dbxNorm(p[1]); });
+        dbx.caps = {raw: c.c.reduce(function(m, p){ m[p[0]] = p[1]; return m; }, {}), low: low};
+        if (document.getElementById('search-dbx-group')) refreshDbxGroup();
+      }, function(){}).then(function(){ dbx.capsLoading = null; });
+    }, function(e){
+      dbx.loading = null;
+      dbx.err = /no_index/.test(String(e && e.message)) ? 'none' : 'failed';
+    });
+    return dbx.loading;
+  }
+
+  function dbxProjectJobs(d){
+    var p = projectsCache[currentProjectId] || {};
+    var name = p.name || (currentProjectId === 'martin-residence' ? 'Martin Residence' : '');
+    var first = dbxNorm(name).trim().split(' ')[0] || '';
+    var out = [];
+    Object.keys(d.jobs).forEach(function(j){ if (first && d.jobs[j].prefix.split(' ')[0] === first) out.push(j); });
+    return out;
+  }
+  function dbxWithSiblings(d, list){
+    var addrs = {}, out = list.slice();
+    list.forEach(function(j){ if (d.jobs[j].addr) addrs[d.jobs[j].addr] = 1; });
+    Object.keys(d.jobs).forEach(function(j){ if (out.indexOf(j) === -1 && addrs[d.jobs[j].addr]) out.push(j); });
+    return out;
+  }
+
+  // Returns {hits:[{i, score}], total, jobs:[...]} or null if nothing to look for.
+  function dbxSearch(query, scopeHere){
+    var d = dbx.names; if (!d) return null;
+    var raw = dbxNorm(query).trim().split(' ').filter(function(t){ return t && !DBX_STOP[t]; });
+    var wantMedia = raw.some(function(t){ return DBX_PHOTO_RE.test(dbxWord(t)); });
+    var words = raw.filter(function(t){ return !DBX_PHOTO_RE.test(dbxWord(t)); });
+    // Job names ("martin", "humphreys", "ivy lane")
+    var jobScore = {}, jobWords = {};
+    words.forEach(function(t){
+      if (t.length < 3) return;
+      Object.keys(d.jobs).forEach(function(j){ if (d.jobs[j].words.indexOf(t) !== -1){ jobScore[j] = (jobScore[j] || 0) + 1; jobWords[t] = 1; } });
+    });
+    var best = 0; Object.keys(jobScore).forEach(function(j){ if (jobScore[j] > best) best = jobScore[j]; });
+    var named = Object.keys(jobScore).filter(function(j){ return jobScore[j] === best; });
+    if (named.length > 6) named = [];               // too vague to be a job name
+    var usedJobWords = {};
+    named.forEach(function(j){ d.jobs[j].words.forEach(function(w){ if (jobWords[w]) usedJobWords[w] = 1; }); });
+    var jobs = named.length ? dbxWithSiblings(d, named) : (scopeHere ? dbxWithSiblings(d, dbxProjectJobs(d)) : []);
+    if (scopeHere && !jobs.length) return {hits: [], total: 0, jobs: []};
+    var home = named.length ? named : dbxProjectJobs(d);
+    // Document types ("specs", "PO", "permit") boost; item words must all match
+    var types = [], items = [];
+    words.forEach(function(t){
+      if (usedJobWords[t]) return;
+      var w = dbxWord(t), ty = null;
+      DBX_DOCTYPES.forEach(function(dt){ if (dt.trig.indexOf(w) !== -1) ty = dt; });
+      if (ty){ if (types.indexOf(ty) === -1) types.push(ty); return; }
+      var alts = [w];
+      DBX_SYN.forEach(function(g){ if (g.indexOf(w) !== -1) g.forEach(function(a){ if (alts.indexOf(a) === -1) alts.push(a); }); });
+      items.push(alts);
+    });
+    if (!items.length && !types.length && !(wantMedia && jobs.length)) return null;
+    var jobSet = {}; jobs.forEach(function(j){ jobSet[j] = 1; });
+    var homeSet = {}; home.forEach(function(j){ homeSet[j] = 1; });
+    var namedSet = {}; named.forEach(function(j){ namedSet[j] = 1; });
+    var capLow = dbx.caps ? dbx.caps.low : {};
+    var cand = [];
+    for (var i = 0; i < d.f.length; i++){
+      if (d.media[i] !== wantMedia) continue;
+      var di = d.f[i][0], job = d.jobOf[di];
+      var inLib = d.dirs[di].indexOf('Product Info/') === 0;
+      if (jobs.length && !jobSet[job] && !inLib) continue;
+      var name = d.nameLow[i], dir = d.dirLow[di], cap = capLow[i] || '', s = 0, ok = true;
+      for (var k = 0; k < items.length && ok; k++){
+        var alts = items[k], got = 0;
+        for (var a = 0; a < alts.length; a++){
+          var w = alts[a], m = a === 0 ? 1 : 0.6;
+          if (dbxHas(name, w)) got = Math.max(got, 4 * m);
+          else if (cap && dbxHas(cap, w)) got = Math.max(got, 4 * m);
+          else if (dbxHas(dir, w)) got = Math.max(got, 2 * m);
+          else if (w.length >= 5 && (name.indexOf(w) !== -1)) got = Math.max(got, 2 * m);
+        }
+        if (!got) ok = false; else s += got;
+      }
+      if (!ok) continue;
+      var full = dir + name;
+      if (types.length){
+        var tyHit = 0;
+        types.forEach(function(dt){ if (dt.path.some(function(p){ return full.indexOf(p) !== -1 || full.indexOf(' ' + p.trim()) !== -1; })) tyHit++; });
+        if (!items.length && !tyHit) continue;
+        s += 3 * tyHit;
+      }
+      if (job && homeSet[job]) s += 2;
+      else if (job && jobSet[job]) s += namedSet[job] ? 2 : 1;
+      if (inLib){ if (jobs.length && !types.some(function(dt){ return dt.trig[0] === 'spec'; })) continue; s += 0.5; }
+      if (full.indexOf(' template ') !== -1) s -= 3;
+      if (full.indexOf(' archive') !== -1 || full.indexOf(' closed ') !== -1) s -= 1;
+      s += Math.min(d.f[i][3] / 4e9, 0.5);
+      cand.push({i: i, score: s});
+    }
+    cand.sort(function(x, y){ return y.score - x.score; });
+    var total = cand.length;
+    if (cand.length){
+      var top = cand[0].score;
+      cand = cand.filter(function(c){ return c.score >= top * 0.6; });
+    }
+    if (wantMedia){
+      var per = {}, seen = {};
+      cand = cand.filter(function(c){
+        var f = d.f[c.i], k2 = f[1].toLowerCase() + '|' + f[2];
+        if (seen[k2]) return false; seen[k2] = 1;
+        per[f[0]] = (per[f[0]] || 0) + 1; return per[f[0]] <= 3;
+      });
+    }
+    return {hits: cand.slice(0, wantMedia ? 16 : 12), total: total, jobs: named, media: wantMedia};
+  }
+
+  function dbxUrl(dir, name){
+    return 'https://www.dropbox.com/home/' + dir.split('/').map(encodeURIComponent).join('/') + '?preview=' + encodeURIComponent(name);
+  }
+  function dbxKindTag(name){
+    var e = (/\.([a-z0-9]+)$/i.exec(name) || [, ''])[1].toLowerCase();
+    if (/^(jpe?g|png|heic|heif|webp|gif)$/.test(e)) return 'IMG';
+    if (/^(mov|mp4|m4v)$/.test(e)) return 'VID';
+    if (/^(xlsx?|xlsm|csv)$/.test(e)) return 'XLS';
+    if (/^(docx?|txt)$/.test(e)) return 'DOC';
+    return (e || 'FILE').toUpperCase().slice(0, 4);
+  }
+  function dbxBuiltLabel(){
+    var b = dbx.names && dbx.names.built;
+    if (!b) return '';
+    return new Date(b * 1000).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
+  }
+
+  var dbxLast = {query: '', tokens: [], seq: 0};
+  function scheduleDbxSearch(query, tokens){
+    dbxLast = {query: query, tokens: tokens, seq: fileSearchSeq};
+    clearTimeout(scheduleDbxSearch.t);
+    scheduleDbxSearch.t = setTimeout(runDbxSearch, 250);
+  }
+  function runDbxSearch(){
+    var box = document.getElementById('search-dbx-group');
+    if (!box || dbxLast.seq !== fileSearchSeq) return;
+    if (!dbx.names){
+      box.innerHTML = '<div class="search-group"><div class="search-group-title">Dropbox</div><div class="search-results-empty">Loading the Dropbox file list…</div></div>';
+      var p = dbxEnsure();
+      if (p) p.then(function(){ refreshDbxGroup(); }); else refreshDbxGroup();
+      return;
+    }
+    refreshDbxGroup();
+  }
+  function refreshDbxGroup(){
+    var box = document.getElementById('search-dbx-group');
+    if (!box || dbxLast.seq !== fileSearchSeq) return;
+    var tokens = dbxLast.tokens, footer = '';
+    var foot = function(){
+      return '<div class="dbx-foot">' + (dbx.status ? escapeHtml(dbx.status) :
+        (dbx.names ? 'Dropbox file list from ' + escapeHtml(dbxBuiltLabel()) + (dbx.capsLoading ? ' · loading photo captions…' : '') + ' · ' : '') +
+        '<button type="button" class="dbx-update-btn" data-dbx-update="1">' + (dbx.names ? 'Update list' : 'Add the file list') + '</button>') + '</div>';
+    };
+    if (!dbx.names){
+      box.innerHTML = '<div class="search-group"><div class="search-group-title">Dropbox</div><div class="search-results-empty">' +
+        (dbx.err === 'none' ? 'No Dropbox file list yet.' : dbx.err ? 'Couldn\u2019t load the Dropbox file list.' : 'Loading the Dropbox file list…') + '</div>' + foot() + '</div>';
+      dbxUpdateEmpty(false);
+      return;
+    }
+    var r = dbxSearch(dbxLast.query, searchScope === 'here');
+    if (!r || !r.hits.length){
+      box.innerHTML = r ? '<div class="search-group"><div class="search-group-title">Dropbox <span class="search-group-count">no matching files</span></div>' + foot() + '</div>' : '';
+      dbxUpdateEmpty(false);
+      return;
+    }
+    var d = dbx.names;
+    var out = '<div class="search-group"><div class="search-group-title">Dropbox <span class="search-group-count">' + r.total.toLocaleString() +
+      (r.total === 1 ? ' file' : (r.media ? ' photos' : ' files')) + (r.total > r.hits.length ? ' · showing ' + r.hits.length : '') + '</span></div>';
+    var hl = tokens.filter(function(t){ return !DBX_PHOTO_RE.test(dbxWord(t)); });
+    r.hits.forEach(function(h){
+      var f = d.f[h.i], dir = d.dirs[f[0]], parts = dir.split('/');
+      if (parts[0] === 'Projects') parts.shift();
+      var where = parts.length > 3 ? [parts[0], '…'].concat(parts.slice(-2)) : parts;
+      var when = f[3] ? new Date(f[3] * 1000).toLocaleDateString(undefined, {month: 'short', year: 'numeric'}) : '';
+      var cap = dbx.caps && dbx.caps.raw[h.i];
+      var n = searchResultList.length;
+      searchResultList.push({pid: currentProjectId, row: {kind: 'dropbox', url: dbxUrl(dir, f[1]), title: f[1]}});
+      out += '<button type="button" class="search-result-row" data-result-idx="' + n + '" title="' + escapeHtml(dir + '/' + f[1]) + '">' +
+        '<div class="search-result-title"><span class="search-kind-tag">' + dbxKindTag(f[1]) + '</span>' +
+          '<span class="search-result-name">' + highlightTokens(f[1], hl) + '</span><span class="dbx-open-hint">Dropbox ↗</span></div>' +
+        '<div class="search-result-trade">' + escapeHtml(where.join(' › ')) + (when ? ' · ' + escapeHtml(when) : '') + '</div>' +
+        (cap ? '<div class="search-result-snippet search-result-snippet--file">' + snippetFor(cap, hl) + '</div>' : '') +
+      '</button>';
+    });
+    out += foot() + '</div>';
+    box.innerHTML = out;
+    dbxUpdateEmpty(true);
+  }
+  function dbxUpdateEmpty(found){
+    var emptyMsg = document.getElementById('search-empty-msg');
+    if (emptyMsg && found) emptyMsg.remove();
+  }
+
+  // "Update list": pick index.json and captions.json from the Dropbox Search folder.
+  function dbxPickFiles(){
+    var inp = document.getElementById('dbx-file-input');
+    if (!inp){
+      inp = document.createElement('input');
+      inp.type = 'file'; inp.id = 'dbx-file-input'; inp.multiple = true; inp.accept = '.json,application/json';
+      inp.style.display = 'none';
+      document.body.appendChild(inp);
+      inp.addEventListener('change', function(){
+        var files = Array.prototype.slice.call(inp.files || []);
+        inp.value = '';
+        var idxF = files.filter(function(f){ return /index/i.test(f.name) && !/caption/i.test(f.name); })[0];
+        var capF = files.filter(function(f){ return /caption/i.test(f.name); })[0];
+        if (!idxF){ dbxSetStatus('Pick index.json (and captions.json) from the Dropbox Search folder.', 6000); return; }
+        dbxSetStatus('Reading files…');
+        Promise.all([idxF.text(), capF ? capF.text() : Promise.resolve('')]).then(function(t){
+          return window.__dbxPublish(t[0], t[1], function(msg){ dbxSetStatus(msg); });
+        }).then(function(info){
+          dbx.names = null; dbx.caps = null;
+          dbxSetStatus('Updated: ' + info.files.toLocaleString() + ' files, ' + info.captions.toLocaleString() + ' photo captions.' + (capF ? '' : ' (No captions.json picked, so photos match by folder name only.)'), 8000);
+          dbxEnsure();
+        }, function(e){
+          dbxSetStatus('Couldn\u2019t update the list: ' + String((e && (e.message || e.code)) || e).slice(0, 120), 9000);
+        });
+      });
+    }
+    inp.click();
+  }
+  function dbxSetStatus(msg, clearAfter){
+    dbx.status = msg || '';
+    var el = document.getElementById('dbx-status-toast');
+    if (!el){ el = document.createElement('div'); el.id = 'dbx-status-toast'; el.className = 'dbx-status-toast'; document.body.appendChild(el); }
+    el.textContent = dbx.status; el.hidden = !dbx.status;
+    clearTimeout(dbxSetStatus.t);
+    if (clearAfter) dbxSetStatus.t = setTimeout(function(){ dbxSetStatus(''); }, clearAfter);
+    if (document.getElementById('search-dbx-group') && dbx.names) refreshDbxGroup();
+  }
+
   // ---------- Search inside files ----------
   var fileSearchTimer = null, fileSearchSeq = 0;
   var PAPERWORK_RE = /\b(po|p\.o\.|purchase|invoice|receipt|quote|estimate|order|proposal)\b/i;
@@ -17221,7 +17625,7 @@
     hits = (hits || []).filter(function(h){ return !(noPrice && PAPERWORK_RE.test(h.name || '')); });
     if (!hits.length){
       box.innerHTML = '';
-      if (emptyMsg) emptyMsg.textContent = 'No matches for “' + query + '”.';
+      if (emptyMsg) emptyMsg.textContent = document.getElementById('search-dbx-group') ? 'Nothing on the schedule for “' + query + '”.' : 'No matches for “' + query + '”.';
       return;
     }
     if (emptyMsg) emptyMsg.remove();
@@ -17245,9 +17649,9 @@
 
   function setSearchActive(i){
     var panel = document.getElementById('search-results-panel');
-    if (!panel || !searchResultList.length) return;
-    searchActiveIdx = (i + searchResultList.length) % searchResultList.length;
-    var rows = panel.querySelectorAll('.search-result-row');
+    var rows = panel ? panel.querySelectorAll('.search-result-row') : [];
+    if (!rows.length) return;
+    searchActiveIdx = (i + rows.length) % rows.length;
     for (var k=0;k<rows.length;k++) rows[k].classList.toggle('active', k === searchActiveIdx);
     var el = rows[searchActiveIdx];
     if (el && el.scrollIntoView) el.scrollIntoView({block: 'nearest'});
@@ -17296,6 +17700,11 @@
     var input = document.getElementById('global-search-input');
     var panel = document.getElementById('search-results-panel');
     if (panel) panel.hidden = true;
+    if (hit.row.kind === 'dropbox'){
+      // Leave the search open so they can pick another file afterwards.
+      window.open(hit.row.url, '_blank', 'noopener');
+      return;
+    }
     if (input){ input.value = ''; input.blur(); }
     goToSearchResult(hit.pid, hit.row.tradeSlug, hit.row.roomAnchor, hit.row);
   }
@@ -17306,13 +17715,17 @@
     if (!input || !panel) return;
     input.setAttribute('placeholder', IS_CLIENT_SEARCH
       ? 'Search items, models, finishes, rooms, drawings…'
-      : 'Search items, models, finishes, PO #s, notes, drawings, inside files…');
+      : 'Search items, models, PO #s, drawings, inside files, Dropbox…');
     input.addEventListener('input', function(){ renderSearchResults(input.value); });
-    input.addEventListener('focus', function(){ liveIndexCache = null; if (input.value) renderSearchResults(input.value); });
+    input.addEventListener('focus', function(){ liveIndexCache = null; dbxEnsure(); if (input.value) renderSearchResults(input.value); });
     input.addEventListener('keydown', function(e){
       if (e.key === 'ArrowDown'){ e.preventDefault(); setSearchActive(searchActiveIdx + 1); }
       else if (e.key === 'ArrowUp'){ e.preventDefault(); setSearchActive(searchActiveIdx - 1); }
-      else if (e.key === 'Enter'){ e.preventDefault(); openSearchResult(searchActiveIdx >= 0 ? searchActiveIdx : 0); }
+      else if (e.key === 'Enter'){
+        e.preventDefault();
+        var act = panel.querySelector('.search-result-row.active') || panel.querySelector('.search-result-row');
+        if (act) openSearchResult(parseInt(act.getAttribute('data-result-idx'), 10));
+      }
       else if (e.key === 'Escape'){ panel.hidden = true; input.blur(); }
     });
     document.addEventListener('keydown', function(e){
@@ -17336,6 +17749,7 @@
       if (f){ searchFilter = f.getAttribute('data-search-filter'); renderSearchResults(input.value); return; }
       var sc = e.target.closest('[data-search-scope]');
       if (sc){ searchScope = sc.getAttribute('data-search-scope'); renderSearchResults(input.value); return; }
+      if (e.target.closest('[data-dbx-update]')){ dbxPickFiles(); return; }
       var btn = e.target.closest('.search-result-row');
       if (!btn) return;
       openSearchResult(parseInt(btn.getAttribute('data-result-idx'), 10));
