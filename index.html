@@ -11280,6 +11280,15 @@
   // Search inside files: the text of spec sheets, room plans and drawings is
   // indexed server-side (the index-files function), and this asks the
   // database for matches so the page never has to download all that text.
+  // Which files already have their text indexed: {doc_id: method}.
+  window.__fileTextStatus = function(){
+    if (!sb) return Promise.resolve({});
+    return sb.from('docs').select('doc_id, method:data->>method').eq('collection', 'fileText').then(function(res){
+      var m = {};
+      (res.data || []).forEach(function(r){ m[r.doc_id] = r.method || ''; });
+      return m;
+    }, function(){ return {}; });
+  };
   window.__searchFileText = function(q, pid){
     if (!sb) return Promise.resolve([]);
     return sb.rpc('search_file_text', {q: q, pid: pid, max_results: 20}).then(function(res){
@@ -16613,6 +16622,7 @@
     wireItemEditsSnapshot();
     wireDropboxFlagsSnapshot();
     wireFollowUpSnapshot();
+    setTimeout(runFileIndexer, 8000);
   }
 
   // The one function that actually moves the viewer from one project to
@@ -17070,6 +17080,87 @@
     panel.innerHTML = out;
     panel.hidden = false;
     if (wantFiles) scheduleFileSearch(query, tokens, !pids.length);
+  }
+
+
+  // ---------- Background file indexing (for search) ----------
+  // While someone signed in has the site open, read the text out of any PDF
+  // (spec sheets, room plans, drawings) that isn't indexed yet and save it to
+  // 'fileText', one file at a time in the background. Pictures and scanned
+  // PDFs are handed to the index-files function, which uses Claude to read
+  // them when an Anthropic API key is set up.
+  var fileIndexRunning = false;
+  function fileTextIdFor(url){
+    var base = String(url).split('/').pop() || String(url);
+    return 'ft-' + base.replace(/\.[A-Za-z0-9]+$/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+  }
+  function fileIndexTargets(){
+    var list = [], seen = {};
+    function add(t){ var id = fileTextIdFor(t.url); if (seen[id]) return; seen[id] = 1; t.id = id; list.push(t); }
+    Object.keys(plansCache).forEach(function(id){
+      var p = plansCache[id] || {};
+      var url = p.fileUrl || (/^https:\/\/.*\/storage\/v1\/object\/public\//.test(p.url || '') ? p.url : '');
+      if (!url || p.replacedBy) return;
+      add({url: url, name: p.name || '', type: p.contentType || 'application/pdf', kind: 'plan', planId: id});
+    });
+    Object.keys(specsByRow).forEach(function(row){
+      (specsByRow[row] || []).forEach(function(f){
+        if (!f || !f.url || !/^https:\/\//.test(f.url)) return;
+        add({url: f.url, name: f.name || '', type: f.type || '', kind: 'spec', row: row});
+      });
+    });
+    return list;
+  }
+  function pdfUrlToText(url){
+    return ensurePdfJs().then(function(ok){
+      if (!ok || !window.pdfjsLib) throw new Error('no pdf.js');
+      return fetch(url).then(function(r){ if (!r.ok) throw new Error('download ' + r.status); return r.arrayBuffer(); });
+    }).then(function(buf){
+      return window.pdfjsLib.getDocument({data: buf}).promise;
+    }).then(function(pdf){
+      var n = Math.min(pdf.numPages, 60), parts = [], chain = Promise.resolve();
+      for (var i = 1; i <= n; i++) (function(pg){
+        chain = chain.then(function(){ return pdf.getPage(pg); }).then(function(page){ return page.getTextContent(); }).then(function(tc){
+          parts.push(tc.items.map(function(it){ return it.str + (it.hasEOL ? '\n' : ' '); }).join(''));
+        });
+      })(i);
+      return chain.then(function(){ return {text: parts.join('\n'), pages: pdf.numPages}; });
+    });
+  }
+  function runFileIndexer(){
+    if (fileIndexRunning || !canWrite || !db || !window.__fileTextStatus) return;
+    fileIndexRunning = true;
+    var projectAtStart = currentProjectId;
+    window.__fileTextStatus().then(function(status){
+      var todo = fileIndexTargets().filter(function(t){
+        var isPdf = /pdf/i.test(t.type) || /\.pdf(\?|$)/i.test(t.url);
+        var m = status[t.id];
+        return isPdf && (!m || m.indexOf('error') === 0);
+      });
+      var i = 0;
+      function next(){
+        if (i >= todo.length || currentProjectId !== projectAtStart || !canWrite){
+          fileIndexRunning = false;
+          // Let the server read pictures / scans (needs the API key; harmless without it).
+          try { fetch('https://iaxrqkoitrwurfxrxkfm.supabase.co/functions/v1/index-files', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(function(){}); } catch(e){}
+          return;
+        }
+        var t = todo[i++];
+        pdfUrlToText(t.url).then(function(r){
+          var text = String(r.text || '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 40000);
+          return {text: text, pages: r.pages, method: text.replace(/\s/g, '').length < 40 ? 'pdf-text-empty' : 'pdf-text'};
+        }, function(e){ return {text: '', pages: 0, method: 'error: ' + String(e && e.message || e).slice(0, 80)}; }).then(function(r){
+          var data = {url: t.url, name: t.name, kind: t.kind, projectId: projectAtStart, pages: r.pages, text: r.text, method: r.method, indexedAt: new Date().toISOString()};
+          if (t.planId) data.planId = t.planId;
+          if (t.row) data.row = t.row;
+          return db.collection('fileText').doc(t.id).set(data).catch(function(){});
+        }).then(function(){
+          var idle = window.requestIdleCallback || function(cb){ return setTimeout(cb, 400); };
+          idle(next);
+        });
+      }
+      next();
+    }, function(){ fileIndexRunning = false; });
   }
 
   // ---------- Search inside files ----------
