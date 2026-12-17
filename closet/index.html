@@ -300,7 +300,6 @@ function renderShell(){
         <h1>Storage Closet</h1>
         <span class="who">${esc(S.me)} · <button id="chName">change</button></span>
         <button class="btn" id="pinBtn" style="font-weight:600">#&nbsp;Enter code</button>
-        <button class="btn out" id="takeBtn">Take something out</button>
         <button class="btn primary" id="addBtn">+ Add item</button>
       </div>
       <div class="tabs">
@@ -314,7 +313,6 @@ function renderShell(){
     <main class="wrap"><div id="notice"></div><div id="view"></div></main>`;
   document.querySelectorAll('.tab[data-tab]').forEach(t=>t.addEventListener('click', ()=>{ S.tab=t.dataset.tab; S.outMode=false; S.focus=null; clearHash(); render(); }));
   $('#addBtn').addEventListener('click', openAdd);
-  $('#takeBtn').addEventListener('click', ()=>enterOutMode());
   $('#pinBtn').addEventListener('click', ()=>openPinEntry());
   $('#chName').addEventListener('click', openName);
   $('#view').addEventListener('click', onViewClick);
