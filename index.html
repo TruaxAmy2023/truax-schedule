@@ -960,6 +960,7 @@
   .search-controls-sep{width:1px; height:16px; background:var(--line); margin:0 4px;}
   .search-chip{font-family:'Inter',sans-serif; font-size:11.5px; border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:999px; padding:3px 10px; cursor:pointer;}
   .search-chip.active{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .search-result-snippet--file{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;}
   .search-hint{font-size:11px; color:var(--ink-faint); padding:8px 10px 2px; border-top:1px solid var(--line); margin-top:4px;}
   @media (hover:none){ .search-hint{display:none;} }
   .item-card.search-flash{animation:searchFlash 2.4s ease-out;}
@@ -11276,6 +11277,16 @@
 
   var dbCapability = {collection: function(name){ return makeCollectionRef(name); }};
 
+  // Search inside files: the text of spec sheets, room plans and drawings is
+  // indexed server-side (the index-files function), and this asks the
+  // database for matches so the page never has to download all that text.
+  window.__searchFileText = function(q, pid){
+    if (!sb) return Promise.resolve([]);
+    return sb.rpc('search_file_text', {q: q, pid: pid, max_results: 20}).then(function(res){
+      return res.error ? [] : (res.data || []);
+    }, function(){ return []; });
+  };
+
   var STORAGE_BUCKET = 'schedule-files';
   var assetsCapability = {
     upload: function(file, opts){
@@ -17024,12 +17035,10 @@
     var byProject = collectSearchMatches(query);
     var pids = Object.keys(byProject);
     var out = searchControlsHtml();
+    var wantFiles = searchFilter !== 'item';
     if (!pids.length){
-      out += '<div class="search-results-empty">No matches for “' + escapeHtml(query) + '”.' +
-        (searchFilter !== 'all' || searchScope !== 'all' ? ' Try “Everything” / “All projects”.' : '') + '</div>';
-      panel.innerHTML = out;
-      panel.hidden = false;
-      return;
+      out += '<div class="search-results-empty" id="search-empty-msg">' + (wantFiles ? 'Looking inside files…' : 'No matches for “' + escapeHtml(query) + '”.' +
+        (searchFilter !== 'all' || searchScope !== 'all' ? ' Try “Everything” / “All projects”.' : '')) + '</div>';
     }
     pids.forEach(function(pid){
       var group = byProject[pid];
@@ -17056,9 +17065,91 @@
       });
       out += '</div>';
     });
+    if (wantFiles) out += '<div id="search-files-group"></div>';
     out += '<div class="search-hint">↑ ↓ to move · Enter to open · Esc to close</div>';
     panel.innerHTML = out;
     panel.hidden = false;
+    if (wantFiles) scheduleFileSearch(query, tokens, !pids.length);
+  }
+
+  // ---------- Search inside files ----------
+  var fileSearchTimer = null, fileSearchSeq = 0;
+  var PAPERWORK_RE = /\b(po|p\.o\.|purchase|invoice|receipt|quote|estimate|order|proposal)\b/i;
+
+  function fileHitContext(h){
+    var ctx = {title: h.name || 'File', where: '', tradeSlug: '', roomAnchor: '', cardId: '', fileType: /\.(png|jpe?g|gif|webp)$/i.test(h.url || '') ? 'image/' : 'application/pdf'};
+    if (h.plan_id){
+      var p = plansCache[h.plan_id] || {};
+      ctx.where = (drawingKindLabel(p.kind) || 'Drawing') + ((p.rooms && p.rooms.length) ? ' · ' + p.rooms.join(', ') : '');
+      return ctx;
+    }
+    var row = String(h.row_key || '');
+    var cut = row.indexOf('-sec-');
+    if (row.indexOf('plan-') === 0 && cut > 0){
+      ctx.tradeSlug = row.slice(5, cut).replace(/^.*?-(?=[a-z]+(-[a-z]+)?$)/, '');
+      ctx.roomAnchor = row.slice(cut + 1);
+      var sec = document.getElementById(ctx.roomAnchor);
+      var panel = sec && sec.closest ? sec.closest('.trade-panel') : null;
+      if (panel) ctx.tradeSlug = panel.getAttribute('data-trade');
+      var h2 = sec ? sec.querySelector('.room-header h2') : null;
+      ctx.where = 'Room plan · ' + tradeLabelForSlug(ctx.tradeSlug) + (h2 ? ' — ' + h2.textContent.trim() : '');
+      return ctx;
+    }
+    var media = document.querySelector('[data-row="' + row.replace(/"/g, '') + '"]');
+    var card = media && media.closest ? media.closest('.item-card') : null;
+    if (card){
+      var sec2 = card.closest('.room-section');
+      var panel2 = card.closest('.trade-panel');
+      var desc = card.querySelector('.card-desc');
+      var rh = sec2 ? sec2.querySelector('.room-header h2') : null;
+      ctx.cardId = card.id;
+      ctx.roomAnchor = sec2 ? sec2.id : '';
+      ctx.tradeSlug = panel2 ? panel2.getAttribute('data-trade') : '';
+      ctx.where = 'Spec sheet for ' + (desc ? desc.textContent.trim() : 'an item') + (rh ? ' · ' + rh.textContent.trim() : '');
+    } else {
+      ctx.where = 'Attached file';
+    }
+    return ctx;
+  }
+
+  function scheduleFileSearch(query, tokens, nothingElse){
+    if (fileSearchTimer) clearTimeout(fileSearchTimer);
+    var seq = ++fileSearchSeq;
+    fileSearchTimer = setTimeout(function(){
+      if (!window.__searchFileText){ finishFileSearch(seq, query, [], tokens, nothingElse); return; }
+      window.__searchFileText(query, currentProjectId).then(function(hits){ finishFileSearch(seq, query, hits, tokens, nothingElse); });
+    }, 250);
+  }
+
+  function finishFileSearch(seq, query, hits, tokens, nothingElse){
+    if (seq !== fileSearchSeq) return;
+    var box = document.getElementById('search-files-group');
+    var emptyMsg = document.getElementById('search-empty-msg');
+    if (!box) return;
+    var noPrice = isNoPriceView();
+    hits = (hits || []).filter(function(h){ return !(noPrice && PAPERWORK_RE.test(h.name || '')); });
+    if (!hits.length){
+      box.innerHTML = '';
+      if (emptyMsg) emptyMsg.textContent = 'No matches for “' + query + '”.';
+      return;
+    }
+    if (emptyMsg) emptyMsg.remove();
+    var out = '<div class="search-group"><div class="search-group-title">Inside files <span class="search-group-count">' + hits.length + (hits.length === 1 ? ' file' : ' files') + '</span></div>';
+    hits.forEach(function(h){
+      var ctx = fileHitContext(h);
+      var n = searchResultList.length;
+      searchResultList.push({pid: currentProjectId, row: {kind: 'file', url: h.url, title: ctx.title, fileType: ctx.fileType, tradeSlug: ctx.tradeSlug, roomAnchor: ctx.roomAnchor, cardId: ctx.cardId}});
+      var snip = h.snippet || '';
+      if (noPrice) snip = maskPriceText(snip);
+      out += '<button type="button" class="search-result-row" data-result-idx="' + n + '">' +
+        '<div class="search-result-title"><span class="search-kind-tag">' + (ctx.fileType === 'application/pdf' ? 'PDF' : 'IMG') + '</span>' +
+          '<span class="search-result-name">' + highlightTokens(ctx.title, tokens) + '</span></div>' +
+        '<div class="search-result-trade">' + escapeHtml(ctx.where) + '</div>' +
+        (snip ? '<div class="search-result-snippet search-result-snippet--file">' + snippetFor(snip, tokens) + '</div>' : '') +
+      '</button>';
+    });
+    out += '</div>';
+    box.innerHTML = out;
   }
 
   function setSearchActive(i){
@@ -17085,6 +17176,13 @@
   function goToSearchResult(projectId, tradeSlug, roomAnchor, row){
     if (projectId !== currentProjectId) switchToProject(projectId);
     row = row || {};
+    if (row.kind === 'file' && row.url){
+      // Show the item or room the file belongs to, then open the file over it.
+      if (tradeSlug && roomAnchor){ selectTrade(tradeSlug); showRoom(tradeSlug, roomAnchor); flashCard(row.cardId); }
+      if (/pdf/.test(row.fileType || '')) openPdfViewer(row.url, row.title);
+      else openLightbox(row.url, row.title);
+      return;
+    }
     if (row.kind === 'drawing' && row.url){
       if (tradeSlug !== 'plans' && roomAnchor){ selectTrade(tradeSlug); showRoom(tradeSlug, roomAnchor); }
       if (/pdf/.test(row.fileType || '')) openPdfViewer(row.url, row.title);
@@ -17117,7 +17215,7 @@
     if (!input || !panel) return;
     input.setAttribute('placeholder', IS_CLIENT_SEARCH
       ? 'Search items, models, finishes, rooms, drawings…'
-      : 'Search items, models, finishes, PO #s, notes, drawings — every project…');
+      : 'Search items, models, finishes, PO #s, notes, drawings, inside files…');
     input.addEventListener('input', function(){ renderSearchResults(input.value); });
     input.addEventListener('focus', function(){ liveIndexCache = null; if (input.value) renderSearchResults(input.value); });
     input.addEventListener('keydown', function(e){
