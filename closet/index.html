@@ -131,6 +131,12 @@
   .photo-btn img{max-width:100%;max-height:220px;border-radius:8px}
   .big-photo{max-width:100%;max-height:60vh;border-radius:10px}
   .confirm-card{border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;text-align:center}
+  .scanwrap{position:relative;border-radius:12px;overflow:hidden;background:#111;aspect-ratio:4/3}
+  .scanwrap video{width:100%;height:100%;object-fit:cover;display:block}
+  .scanframe{position:absolute;inset:18% 10%;border:3px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .ocrline{border:1px solid var(--line);cursor:pointer;text-align:left;font-size:13px;padding:6px 10px;border-radius:8px}
+  .ocrline.on{background:var(--accent);color:#fff}.ocrline.on2{background:var(--in-soft);color:var(--in);border-color:var(--in)}
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
   @media(max-width:520px){ .actions .btn{flex:1} .count-row{grid-template-columns:1fr 54px 70px; } .count-row .btn{grid-column:1 / -1} }
@@ -299,6 +305,7 @@ function renderShell(){
       <div class="top">
         <h1>Storage Closet</h1>
         <span class="who">${esc(S.me)} · <button id="chName">change</button></span>
+        <button class="btn primary" id="scanBtn" style="font-weight:600">📷&nbsp;Scan label</button>
         <button class="btn" id="pinBtn" style="font-weight:600">#&nbsp;Enter code</button>
         <button class="btn primary" id="addBtn">+ Add item</button>
       </div>
@@ -314,6 +321,7 @@ function renderShell(){
   document.querySelectorAll('.tab[data-tab]').forEach(t=>t.addEventListener('click', ()=>{ S.tab=t.dataset.tab; S.outMode=false; S.focus=null; clearHash(); render(); }));
   $('#addBtn').addEventListener('click', openAdd);
   $('#pinBtn').addEventListener('click', ()=>openPinEntry());
+  $('#scanBtn').addEventListener('click', ()=>openScanner());
   $('#chName').addEventListener('click', openName);
   $('#view').addEventListener('click', onViewClick);
 }
@@ -539,6 +547,7 @@ async function saveCount(fillRest){
 }
 
 /* ===== labels & signs ===== */
+document.addEventListener('change', e=>{ if(e.target && e.target.id==='stsize'){ store.set('stsize', e.target.value); toast('Sticker size saved on this device'); } });
 function renderTools(){
   const projOpts=projects().map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('');
   $('#view').innerHTML=`
@@ -546,6 +555,15 @@ function renderTools(){
       <h3 style="margin-top:0">Door sign</h3>
       <div class="sub">A full-page sign with a QR code. Scanning it opens “Take something out”. Tape it inside the closet door at eye level.</div>
       <button class="btn primary" data-act="doorsign">Download door sign (PDF)</button>
+    </div>
+    <div class="panel" style="padding:16px">
+      <h3 style="margin-top:0">Sticker printer</h3>
+      <div class="sub">For a label printer (Brother, DYMO, Zebra, Rollo). “Print sticker” makes one sticker per box with the QR code and the 4-digit code. Pick the sticker size loaded in your printer.</div>
+      <div class="row2">
+        <div class="field"><label>Sticker size</label><select id="stsize">${Object.entries(STICKER_SIZES).map(([k,v])=>`<option value="${k}" ${k===stickerSize()?'selected':''}>${esc(v.label)}</option>`).join('')}</select></div>
+        <div class="field"><label>Which items</label><select id="stp"><option value="">Everything in the closet</option>${projOpts}</select></div>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-start"><button class="btn" data-act="sttest">Print 1 test sticker</button><button class="btn primary" data-act="stall">🖨 Print stickers</button></div>
     </div>
     <div class="panel" style="padding:16px">
       <h3 style="margin-top:0">Item labels</h3>
@@ -662,24 +680,26 @@ function openName(){
   });
 }
 
-function openAdd(){
+function openAdd(pre){
+  pre=pre||{};
   modal(`
     <h2>Add item to closet</h2>
     <div class="sub">Logs it as coming in, under ${esc(S.me)}.</div>
     <form id="f">
-      <div class="field"><label>Item</label><input name="name" required maxlength="120" placeholder="e.g. Sub-Zero filter kit"></div>
+      ${pre.from?`<div class="notice" style="margin:0 0 12px">${esc(pre.from)}</div>`:''}
+      <div class="field"><label>Item</label><input name="name" required maxlength="120" placeholder="e.g. Sub-Zero filter kit" value="${esc(pre.name||'')}"></div>
       <div class="field"><label>Project</label><input name="project" list="dlp" maxlength="120" placeholder="e.g. Martin Project">${dl('dlp',projects())}</div>
       <div class="field"><label>Location in closet</label><input name="location" list="dll" maxlength="120" placeholder="e.g. Shelf 2 – Left bin">${dl('dll',locations())}</div>
       <div class="row2">
         <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" step="1" value="1" required inputmode="numeric"></div>
-        <div class="field"><label>Barcode / Part #</label><input name="barcode" maxlength="40" placeholder="Optional"></div>
+        <div class="field"><label>Barcode / Part #</label><input name="barcode" maxlength="40" placeholder="Optional" value="${esc(pre.barcode||'')}"></div>
       </div>
-      <div class="field"><label>Notes</label><textarea name="notes" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
+      <div class="field"><label>Notes</label><textarea name="notes" rows="2" maxlength="500" placeholder="Optional">${esc(pre.notes||'')}</textarea></div>
       ${photoField()}
       <div class="err" id="err"></div>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Add item</button></div>
     </form>`, (m, close)=>{
-      const photo=wirePhoto(m);
+      const photo=wirePhoto(m, pre.photo);
       m.querySelector('#f').addEventListener('submit', async e=>{
         e.preventDefault();
         const fd=new FormData(e.target), err=m.querySelector('#err');
@@ -772,9 +792,10 @@ function photoField(label){
       <span data-photo-ph>📷 Tap to take a photo</span><img data-photo-prev alt="" hidden></label>
     <div class="hint">Required. Shows what left or came in, and who handled it.</div></div>`;
 }
-function wirePhoto(m){
-  let data=null;
+function wirePhoto(m, preset){
+  let data=preset||null;
   const inp=m.querySelector('[data-photo-input]'), prev=m.querySelector('[data-photo-prev]'), ph=m.querySelector('[data-photo-ph]');
+  if(data){ prev.src=data; prev.hidden=false; ph.textContent='Using the photo from the scan — tap to retake'; }
   inp.addEventListener('change', async ()=>{
     const f=inp.files&&inp.files[0]; if(!f) return;
     ph.textContent='Processing photo…';
@@ -801,10 +822,149 @@ async function openPhoto(pid){
       catch(ex){ m.querySelector('#ph').textContent=ex.message; } });
 }
 function showPinToast(it){
-  modal(`<h2>Added: ${esc(it.name)}</h2><div class="sub">Write this code on the box (or print a label):</div>
+  modal(`<h2>Added: ${esc(it.name)}</h2><div class="sub">Print a sticker for the box, or write this code on it:</div>
     <div class="pin-big">#${esc(it.pin)}</div>
-    <div class="modal-actions"><button class="btn" data-act-local="label">Print label</button><button class="btn primary" data-close>Done</button></div>`,
-    (m,close)=>{ m.querySelector('[data-act-local=label]').addEventListener('click', ()=>{ close(); openLabel(it.id); }); });
+    <div class="qr-box">${qrSvg(itemUrl(it))}</div>
+    <div class="modal-actions"><button class="btn" data-act-local="label">More label options</button><button class="btn primary" data-act-local="sticker">🖨 Print sticker${onHand(it.id)>1?'s ('+onHand(it.id)+')':''}</button><button class="btn" data-close>Done</button></div>`,
+    (m,close)=>{ m.querySelector('[data-act-local=label]').addEventListener('click', ()=>{ close(); openLabel(it.id); });
+      m.querySelector('[data-act-local=sticker]').addEventListener('click', ()=>printStickers([it])); });
+}
+
+/* ===== sticker printing ===== */
+const STICKER_SIZES = {
+  'b62x29': {label:'Brother 62 × 29 mm (DK-1209 / DK-2205 cut)', w:'62mm', h:'29mm'},
+  'b62x100':{label:'Brother 62 × 100 mm (DK-1202)', w:'62mm', h:'100mm', tall:true},
+  'd2x1':   {label:'2" × 1" (DYMO 30336 / Zebra)', w:'2in', h:'1in'},
+  'd225x125':{label:'2¼" × 1¼" (DYMO 30334)', w:'2.25in', h:'1.25in'},
+  'z3x2':   {label:'3" × 2" (Zebra / Rollo)', w:'3in', h:'2in'},
+  'z4x6':   {label:'4" × 6" shipping label', w:'4in', h:'6in', tall:true}
+};
+function stickerSize(){ const k=store.get('stsize'); return STICKER_SIZES[k]?k:'b62x29'; }
+function printStickers(items, opts){
+  opts=opts||{};
+  const list=[];
+  items.forEach(it=>{ const q=opts.one?1:Math.max(1,onHand(it.id)); for(let n=1;n<=q;n++) list.push({it,n,q}); });
+  if(!list.length){ toast('Nothing to print.'); return; }
+  if(list.length>60 && !confirmLocal(list.length)) return;
+  const sz=STICKER_SIZES[stickerSize()];
+  const labels=list.map(({it,n,q})=>`<div class="lbl">
+      <div class="qr">${qrSvg(itemUrl(it))}</div>
+      <div class="tx"><div class="pin">#${esc(it.pin||'')}</div>
+        ${q>1?`<div class="box">Box ${n} of ${q}</div>`:''}
+        <div class="nm">${esc(it.name)}</div>
+        <div class="mt">${esc(it.project||'')}${locOf(it)?' · '+esc(locOf(it)):''}</div></div></div>`).join('');
+  const css=`@page{size:${sz.w} ${sz.h};margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Helvetica,Arial,sans-serif;color:#000}
+    .lbl{width:${sz.w};height:${sz.h};page-break-after:always;break-after:page;display:flex;${sz.tall?'flex-direction:column;align-items:center;text-align:center;':'align-items:center;'}gap:2mm;padding:2mm;overflow:hidden}
+    .qr{${sz.tall?'width:70%':'height:100%;aspect-ratio:1'};flex:none}.qr svg{width:100%;height:100%;display:block}
+    .tx{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center}
+    .pin{font-weight:800;font-size:${sz.tall?'34pt':'17pt'};line-height:1;letter-spacing:.04em}
+    .box{font-weight:700;font-size:7pt;margin-top:.5mm}
+    .nm{font-weight:700;font-size:${sz.tall?'11pt':'6.5pt'};line-height:1.15;margin-top:1mm;max-height:3.5em;overflow:hidden}
+    .mt{font-size:${sz.tall?'9pt':'5.5pt'};margin-top:.5mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .bar{font:14px Helvetica,Arial,sans-serif;padding:10px;background:#f5f4f0;border-bottom:1px solid #ddd;display:flex;gap:10px;align-items:center}
+    .bar button{font-size:16px;padding:8px 16px;border-radius:8px;border:0;background:#2f5d50;color:#fff}
+    @media print{.bar{display:none}}`;
+  const w=window.open('', '_blank');
+  if(!w){ toast('Allow pop-ups for this site to print stickers.'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stickers</title><style>${css}</style></head><body>
+    <div class="bar"><button onclick="print()">🖨 Print ${list.length} sticker${list.length===1?'':'s'}</button><span>Sticker size: ${esc(sz.label)}. In the print window, pick your label printer and set scale to 100%.</span></div>
+    ${labels}<script>setTimeout(function(){print()},400)<\/script></body></html>`);
+  w.document.close();
+}
+function confirmLocal(n){ return window.confirm ? window.confirm(`Print ${n} stickers?`) : true; }
+
+/* ===== scan the label on a box ===== */
+function loadScript(src){
+  return new Promise((res,rej)=>{ if(document.querySelector(`script[src="${src}"]`)){ res(); return; }
+    const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load')); document.head.appendChild(s); });
+}
+function openScanner(){
+  let stream=null, stopped=false, reader=null, timer=null;
+  const stop=()=>{ stopped=true; clearInterval(timer); try{ reader&&reader.reset&&reader.reset(); }catch(_){} if(stream) stream.getTracks().forEach(t=>t.stop()); };
+  modal(`<h2>Scan the box label</h2>
+    <div class="sub">Point the camera at the barcode or QR code on the box. It reads it on its own.</div>
+    <div class="scanwrap"><video id="cam" playsinline muted autoplay></video><div class="scanframe"></div></div>
+    <div class="log-sub" id="st" style="text-align:center;margin-top:6px">Starting camera…</div>
+    <div id="ocr"></div>
+    <div class="err" id="err"></div>
+    <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
+      <button class="btn" id="txt">🔤 No barcode? Read the text</button>
+      <span style="display:flex;gap:8px"><button class="btn ghost" id="type">Type it in</button><button class="btn" id="cancel">Cancel</button></span>
+    </div>`,
+  async (m, close)=>{
+    const done=()=>{ stop(); close(); };
+    m.querySelector('#cancel').addEventListener('click', done);
+    m.parentElement.addEventListener('click', e=>{ if(e.target===m.parentElement) stop(); });
+    m.querySelector('#type').addEventListener('click', ()=>{ done(); openAdd(); });
+    const video=m.querySelector('#cam'), st=m.querySelector('#st'), err=m.querySelector('#err');
+    const wd=setInterval(()=>{ if(!document.body.contains(video)){ stop(); clearInterval(wd); } }, 500);
+    const frame=()=>{ const c=document.createElement('canvas'); c.width=video.videoWidth; c.height=video.videoHeight; c.getContext('2d').drawImage(video,0,0); return c; };
+    const framePhoto=()=>{ try{ const c=frame(); const s=Math.min(1,720/Math.max(c.width,c.height)); const d=document.createElement('canvas'); d.width=Math.round(c.width*s); d.height=Math.round(c.height*s); d.getContext('2d').drawImage(c,0,0,d.width,d.height); return d.toDataURL('image/jpeg',0.6); }catch(_){ return null; } };
+    const found=(text)=>{
+      if(stopped) return; const v=String(text||'').trim(); if(!v) return;
+      const photo=framePhoto(); if(navigator.vibrate) navigator.vibrate(80);
+      done();
+      const hit=parseScan(v);
+      if(hit){ openPinConfirm(hit.id); return; }
+      const bc=v.replace(/[^\x20-\x7E]/g,'').slice(0,40);
+      openAdd({barcode:bc, photo, from:`New box — scanned code ${bc}. Fill in what it is and where it goes; the app will make its own QR code and 4-digit code.`});
+    };
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}, audio:false});
+      if(stopped){ stop(); return; }
+      video.srcObject=stream; await video.play().catch(()=>{});
+      st.textContent='Looking for a barcode or QR code…';
+    }catch(_){ st.textContent=''; err.textContent='Camera not available. Allow camera access for this site, or tap “Type it in”.'; return; }
+    // native detector where supported, otherwise ZXing
+    if('BarcodeDetector' in window){
+      try{
+        const det=new BarcodeDetector();
+        timer=setInterval(async ()=>{ if(stopped||video.readyState<2) return; try{ const r=await det.detect(video); if(r&&r[0]) found(r[0].rawValue); }catch(_){} }, 350);
+        return;
+      }catch(_){}
+    }
+    try{
+      await loadScript('https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js');
+      const hints=new Map(); hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+      reader=new ZXing.MultiFormatReader(); reader.setHints(hints);
+      const c=document.createElement('canvas'), ctx=c.getContext('2d',{willReadFrequently:true});
+      timer=setInterval(()=>{ if(stopped||video.readyState<2) return;
+        c.width=video.videoWidth; c.height=video.videoHeight; ctx.drawImage(video,0,0);
+        try{ const lum=new ZXing.HTMLCanvasElementLuminanceSource(c); const bmp=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum)); const r=reader.decode(bmp); if(r) found(r.getText()); }catch(_){}
+      }, 400);
+    }catch(_){ st.textContent='Barcode reader didn’t load — use “Read the text” or “Type it in”.'; }
+
+    // text reading (OCR) for labels without a barcode
+    m.querySelector('#txt').addEventListener('click', async ()=>{
+      if(video.readyState<2){ err.textContent='Camera isn’t ready yet.'; return; }
+      const photo=framePhoto(), c=frame();
+      clearInterval(timer); stopped=true; video.pause();
+      const box=m.querySelector('#ocr'); box.innerHTML='<div class="log-sub" style="text-align:center;margin:8px 0">Reading the label… (first time takes ~10 seconds)</div>';
+      try{
+        await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+        const r=await Tesseract.recognize(c,'eng');
+        const lines=(r.data.text||'').split('\n').map(s=>s.trim()).filter(s=>s.length>=3).slice(0,14);
+        if(!lines.length){ box.innerHTML='<div class="err">Couldn’t read any text. Get closer, hold steady, and try again — or tap “Type it in”.</div>'; stopped=false; video.play(); return; }
+        let name='', part='';
+        box.innerHTML=`<div class="sub" style="margin:8px 0 4px">Tap the line that says <b>what it is</b>, then (optional) the <b>part / model #</b>.</div>
+          <div class="chips">${lines.map((l,k)=>`<button class="chip ocrline" data-k="${k}">${esc(l)}</button>`).join('')}</div>
+          <div class="log-sub" id="pick" style="margin-top:6px"></div>
+          <div class="modal-actions"><button class="btn primary" id="use" disabled>Use these</button></div>`;
+        const pick=box.querySelector('#pick'), use=box.querySelector('#use');
+        const showPick=()=>{ pick.innerHTML=`Item: <b>${esc(name||'—')}</b> · Part #: <b>${esc(part||'—')}</b>`; use.disabled=!name; };
+        box.querySelectorAll('.ocrline').forEach(b=>b.addEventListener('click', ()=>{ const t=lines[+b.dataset.k];
+          if(!name){ name=t; b.classList.add('on'); } else if(!part && t!==name){ part=t.replace(/[^\x20-\x7E]/g,'').slice(0,40); b.classList.add('on2'); }
+          else { name=t; part=''; box.querySelectorAll('.ocrline').forEach(x=>x.classList.remove('on','on2')); b.classList.add('on'); }
+          showPick(); }));
+        showPick();
+        use.addEventListener('click', ()=>{
+          const hit=part && parseScan(part); done();
+          if(hit){ openPinConfirm(hit.id); return; }
+          openAdd({name:name.slice(0,120), barcode:part, photo, notes:'From label: '+lines.join(' / ').slice(0,450), from:'New box — read from its label. Check the details; the app will make its own QR code and 4-digit code.'});
+        });
+      }catch(_){ box.innerHTML='<div class="err">Text reader didn’t load. Tap “Type it in”.</div>'; }
+    });
+  });
 }
 
 /* ===== 4-digit code entry ===== */
@@ -915,8 +1075,9 @@ function openLabel(id){
     <div class="tabs" style="padding:0 0 4px"><button class="tab" data-k="qr">QR code</button><button class="tab" data-k="barcode">Barcode</button></div>
     <div class="qr-box" id="prev"></div>
     <div class="sub" id="hint" style="text-align:center;margin-top:4px"></div>
-    <div class="modal-actions"><button type="button" class="btn" data-close>Close</button><button class="btn primary" id="dl">Download label (PDF)</button></div>`,
+    <div class="modal-actions"><button type="button" class="btn" data-close>Close</button><button class="btn" id="dl">Download label (PDF)</button><button class="btn primary" id="stk">🖨 Print sticker${onHand(i.id)>1?'s ('+onHand(i.id)+')':''}</button></div>`,
     (m)=>{
+      m.querySelector('#stk').addEventListener('click', ()=>printStickers([i]));
       const show=()=>{
         m.querySelectorAll('[data-k]').forEach(t=>t.classList.toggle('on', t.dataset.k===kind));
         if(kind==='qr'){ m.querySelector('#prev').innerHTML=qrSvg(itemUrl(i))||'QR tools didn’t load.'; m.querySelector('#hint').textContent='Scan with a phone camera to open this item. Code '+codeOf(i)+'.'; }
@@ -1152,6 +1313,8 @@ function onViewClick(e){
   if(a==='in'||a==='out') openMove(id,a);
   else if(a==='edit') openEdit(id);
   else if(a==='label') openLabel(id);
+  else if(a==='sttest'){ const it=S.items.find(i=>onHand(i.id)>0)||S.items[0]; if(it) printStickers([it],{one:true}); }
+  else if(a==='stall'){ const p=$('#stp').value; printStickers(S.items.filter(i=>(!p||i.project===p) && onHand(i.id)>0)); }
   else if(a==='photo') openPhoto(b.dataset.photo);
   else if(a==='hist'){ S.openHist.has(id)?S.openHist.delete(id):S.openHist.add(id); renderItems(); }
   else if(a==='where'||a==='whereproj'){
