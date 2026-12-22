@@ -692,13 +692,13 @@ function openAdd(pre){
     <form id="f">
       ${pre.from?`<div class="notice" style="margin:0 0 12px">${esc(pre.from)}</div>`:''}
       <div class="field"><label>Item</label><input name="name" required maxlength="120" placeholder="e.g. Sub-Zero filter kit" value="${esc(pre.name||'')}"></div>
-      <div class="field"><label>Project</label><input name="project" list="dlp" maxlength="120" placeholder="e.g. Martin Project">${dl('dlp',projects())}</div>
+      <div class="field"><label>Project</label><input name="project" list="dlp" maxlength="120" placeholder="e.g. Martin Project" value="${esc(pre.project||'')}">${dl('dlp',projects())}</div>
       <div class="field"><label>Location in closet</label><input name="location" list="dll" maxlength="120" placeholder="e.g. Shelf 2 – Left bin">${dl('dll',locations())}</div>
       <div class="row2">
-        <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" step="1" value="1" required inputmode="numeric"></div>
+        <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" step="1" value="${Number(pre.qty)>0?Number(pre.qty):1}" required inputmode="numeric"></div>
         <div class="field"><label>Barcode / Part #</label><input name="barcode" maxlength="40" placeholder="Optional" value="${esc(pre.barcode||'')}"></div>
       </div>
-      ${packingField(null, false)}
+      ${packingField(null, Number(pre.qty)>1)}
       <div class="field"><label>Notes</label><textarea name="notes" rows="2" maxlength="500" placeholder="Optional">${esc(pre.notes||'')}</textarea></div>
       ${photoField()}
       <div class="err" id="err"></div>
@@ -887,6 +887,19 @@ function printStickers(items, opts){
 }
 function confirmLocal(n){ return window.confirm ? window.confirm(`Print ${n} stickers?`) : true; }
 
+/* ===== AI label reader (handwriting) — runs on the Supabase edge function ===== */
+async function readLabelAI(dataUrl){
+  let res;
+  try{
+    res=await fetch(`${SB_URL}/functions/v1/closet-read-label`, {method:'POST',
+      headers:{'Content-Type':'application/json', apikey:SB_KEY, Authorization:'Bearer '+SB_KEY},
+      body:JSON.stringify({pass:S.pass, image:dataUrl, projects:projects()})});
+  }catch(_){ throw new Error('Can’t reach the reader.'); }
+  const b=await res.json().catch(()=>null);
+  if(!res.ok){ throw new Error(b && b.error==='not_configured' ? 'not_configured' : ((b && (b.message||b.error)) || 'Reader error.')); }
+  return b;
+}
+
 /* ===== scan the label on a box ===== */
 function loadScript(src){
   return new Promise((res,rej)=>{ if(document.querySelector(`script[src="${src}"]`)){ res(); return; }
@@ -902,7 +915,7 @@ function openScanner(){
     <div id="ocr"></div>
     <div class="err" id="err"></div>
     <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
-      <button class="btn" id="txt">🔤 No barcode? Read the text</button>
+      <button class="btn" id="txt">✍️ No barcode? Read the writing</button>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="type">Type it in</button><button class="btn" id="cancel">Cancel</button></span>
     </div>`,
   async (m, close)=>{
@@ -953,7 +966,24 @@ function openScanner(){
       if(video.readyState<2){ err.textContent='Camera isn’t ready yet.'; return; }
       const photo=framePhoto(), c=frame();
       clearInterval(timer); stopped=true; video.pause();
-      const box=m.querySelector('#ocr'); box.innerHTML='<div class="log-sub" style="text-align:center;margin:8px 0">Reading the label… (first time takes ~10 seconds)</div>';
+      const box=m.querySelector('#ocr'); box.innerHTML='<div class="log-sub" style="text-align:center;margin:8px 0">Reading the writing on the label… (a few seconds)</div>';
+      // 1) AI reader (handles handwriting)
+      try{
+        const s=Math.min(1,1600/Math.max(c.width,c.height)); const d=document.createElement('canvas'); d.width=Math.round(c.width*s); d.height=Math.round(c.height*s); d.getContext('2d').drawImage(c,0,0,d.width,d.height);
+        const r=await readLabelAI(d.toDataURL('image/jpeg',0.85));
+        if(r && (r.item_name || r.part_number || r.text)){
+          done();
+          const projMatch = r.project && projects().find(p=>norm(p)===norm(r.project));
+          const part=(r.part_number||'').replace(/[^\x20-\x7E]/g,'').slice(0,40);
+          const hit=part && parseScan(part);
+          if(hit){ openPinConfirm(hit.id); return; }
+          openAdd({name:(r.item_name||'').slice(0,120), barcode:part, qty:r.quantity||1, project:projMatch||r.project||'', photo,
+            notes: r.text?('From label: '+r.text).slice(0,500):'',
+            from:`Read from the label${r.confidence==='low'?' — the writing was hard to read, so double-check everything':' — check it before saving'}. The app will make its own QR code and 4-digit code.`});
+          return;
+        }
+      }catch(ex){ if(ex && ex.message && !/not_configured/.test(ex.message)) box.innerHTML=`<div class="log-sub" style="text-align:center;margin:8px 0">${esc(ex.message)} Trying the basic reader…</div>`; }
+      // 2) fallback: basic printed-text reader
       try{
         await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
         const r=await Tesseract.recognize(c,'eng');
