@@ -175,7 +175,7 @@ function build(){
     let sched=null;
     if(it.sched_row){ usedRows.add(it.sched_row); sched={row:it.sched_row, project:it.sched_project, name:it.sched_name, status:status[it.sched_row]||'waiting'}; }
     else {
-      const m=schedItems.find(s=>!usedRows.has(s.row) && s.model && tight(s.model).length>=5 && tight(it.name+' '+(it.barcode||'')).includes(tight(s.model)) && (!s.proj||s.proj===it.project));
+      const m=schedItems.find(s=>!usedRows.has(s.row) && s.model && tight(s.model).length>=4 && tight(it.name+' '+(it.barcode||'')).includes(tight(s.model)) && (!s.proj||s.proj===it.project));
       if(m){ usedRows.add(m.row); sched={row:m.row, project:m.project, name:m.desc, status:status[m.row]||'waiting', guessed:true}; }
     }
     const ord=matchOrder(it.name+' '+(it.barcode||''), it.project); if(ord) usedOrderItems.add(ord.id);
@@ -249,7 +249,7 @@ function render(){
   m.innerHTML=`
     <div class="stats">${STAGES.map((l,k)=>`<button class="stat ${S.stage===k?'on':''}" data-stage="${k}"><div class="n">${counts[k]}</div><div class="l"><span class="dot" style="background:${STAGE_COLORS[k]}"></span>${l}</div></button>`).join('')}</div>
     ${pend.length?`<div class="alert">🔔 <b>${pend.length}</b>&nbsp;closet move${pend.length===1?'':'s'} waiting for your OK before the schedule updates.<button class="btn sm" data-stage="pending">Review</button></div>`:''}
-    ${notIn.length?`<div class="alert" style="background:var(--blue-soft);color:var(--blue);border-color:#cfdffa">📦 <b>${notIn.length}</b>&nbsp;item${notIn.length===1?' is':'s are'} marked delivered / 1932 but ${notIn.length===1?'isn’t':'aren’t'} in the closet app yet.<button class="btn sm" data-stage="check">Show them</button></div>`:''}
+    ${notIn.length?`<div class="alert" style="background:var(--blue-soft);color:var(--blue);border-color:#cfdffa">📦 <b>${notIn.length}</b>&nbsp;item${notIn.length===1?' is':'s are'} marked delivered or at 1932 but ${notIn.length===1?'isn’t':'aren’t'} in the closet app (some may be in the warehouse).<button class="btn sm" data-stage="check">Show them</button></div>`:''}
     <div class="tabs"><button class="tab ${!S.project?'on':''}" data-proj="">All projects</button>${projTabs.map(p=>`<button class="tab ${S.project===p?'on':''}" data-proj="${esc(p)}">${esc(p)}<span class="c">${projects[p]}</span></button>`).join('')}</div>
     <div class="tools">
       <input type="search" id="q" placeholder="Search item, PO #, box code, vendor, model…" value="${esc(S.q)}">
