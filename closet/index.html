@@ -306,7 +306,7 @@ function renderShell(){
   $('#app').innerHTML = `
     <header><div class="wrap">
       <div class="top">
-        <h1>Storage Closet</h1>
+        <h1>Storage Closet <a href="../items/" style="font-size:13px;font-weight:500;margin-left:8px;color:var(--accent)">All items ›</a></h1>
         <span class="who">${esc(S.me)} · <button id="chName">change</button></span>
         <button class="btn primary" id="scanBtn" style="font-weight:600">📷&nbsp;Scan label</button>
         <button class="btn" id="pinBtn" style="font-weight:600">#&nbsp;Enter code</button>
@@ -1426,6 +1426,8 @@ function readHash(){
   let m;
   if((m=h.match(/^#item-([A-Za-z0-9]+)$/))){ S.focus=m[1].toUpperCase(); S.outMode=false; S.tab='items'; }
   else if((m=h.match(/^#proj-([a-z0-9-]+)$/))){ S.focus='proj:'+m[1]; S.outMode=false; S.tab='items'; }
+  else if(h==='#scan' || h==='#pin'){ clearHash(); const go=()=>{ if(!S.pass) return; if(!$('#view')) renderShell(); h==='#scan'?openScanner():openPinEntry(); };
+    if(S.loaded) go(); else { const w=setInterval(()=>{ if(S.loaded){ clearInterval(w); go(); } },200); setTimeout(()=>clearInterval(w),10000); } return; }
   else if(h==='#out'){ S.focus=null; S.outMode=true; S.tab='items'; S.q=''; }
   else return;
   if(S.pass) render();

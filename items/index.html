@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Truax Items</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f5f4f0; --card:#fff; --ink:#1c1c1a; --muted:#6b6a64; --faint:#9a988f; --line:#e4e2db;
+    --accent:#2f5d50; --accent-soft:#e3eeea; --blue:#2f6fd1; --blue-soft:#e6effc;
+    --in:#2e7d4f; --in-soft:#e2f2e8; --out:#b45309; --out-soft:#fbeedd; --warn:#8a6100; --warn-soft:#fff3d4;
+    --danger:#b42318; --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
+  button,input,select{font:inherit;color:inherit}
+  a{color:var(--blue)}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+  header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .top{display:flex;align-items:center;gap:10px;padding:12px 0;flex-wrap:wrap}
+  .brandmark{font-weight:700;font-size:19px;letter-spacing:-.01em;margin-right:8px}
+  nav.apps{display:flex;gap:2px;flex:1;flex-wrap:wrap}
+  nav.apps a{padding:7px 12px;border-radius:8px;text-decoration:none;color:var(--muted);font-weight:500;font-size:14px}
+  nav.apps a.on{background:var(--ink);color:#fff}
+  nav.apps a:hover:not(.on){background:var(--bg)}
+  .btn{border:1px solid var(--line);background:var(--card);padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:500;white-space:nowrap;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+  .btn:hover{border-color:#cfccc2}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.in{background:var(--in-soft);border-color:transparent;color:var(--in)}
+  .btn.out{background:var(--out-soft);border-color:transparent;color:var(--out)}
+  .btn.sm{padding:5px 10px;font-size:13px}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0 6px}
+  .stat{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:14px 16px;cursor:pointer;text-align:left}
+  .stat:hover{border-color:#cfccc2}
+  .stat.on{border-color:var(--ink)}
+  .stat .n{font-size:28px;font-weight:700;line-height:1.1}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:6px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .alert{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--warn-soft);color:var(--warn);border:1px solid #f1dfa8;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:14px}
+  .alert .btn{margin-left:auto}
+  .tabs{display:flex;gap:6px;margin:14px 0 10px;overflow-x:auto;padding-bottom:2px}
+  .tab{font-size:13.5px;padding:6px 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--muted);white-space:nowrap}
+  .tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .tab .c{opacity:.6;margin-left:4px}
+  .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .tools input[type=search]{flex:1;min-width:220px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;outline:none}
+  .tools input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .tools select{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 10px}
+  .list{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);margin:12px 0 40px;overflow:hidden}
+  .row{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:16px;align-items:center;padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+  .row:last-child{border-bottom:0}
+  .row:hover{background:#fafaf7}
+  .nm{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+  .sub{font-size:12.5px;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 10px}
+  .pin{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:12.5px;background:var(--accent-soft);color:var(--accent);padding:1px 7px;border-radius:6px;margin-right:6px}
+  .chip{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;margin-left:6px;white-space:nowrap;vertical-align:1px}
+  .chip.warn{background:var(--warn-soft);color:var(--warn)}
+  .chip.blue{background:var(--blue-soft);color:var(--blue)}
+  .chip.gray{background:var(--bg);color:var(--muted)}
+  .bar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .seg{height:7px;border-radius:4px;background:#e7e5de}
+  .seg.done{background:var(--blue)}
+  .seg.cur{background:var(--in)}
+  .lbls{display:grid;grid-template-columns:repeat(4,1fr);font-size:11px;color:var(--faint);margin-top:5px}
+  .lbls span.c{color:var(--ink);font-weight:600}
+  .empty{text-align:center;color:var(--muted);padding:48px 16px}
+  .notice{background:#fff8e6;border:1px solid #f1dfa8;color:#7a5a00;padding:10px 14px;border-radius:10px;margin:14px 0;font-size:14px}
+  /* detail */
+  .scrim{position:fixed;inset:0;background:rgba(20,20,18,.4);display:flex;justify-content:flex-end;z-index:20}
+  .drawer{background:var(--card);width:100%;max-width:520px;height:100%;overflow:auto;padding:20px 20px 40px}
+  .drawer h2{margin:0 0 4px;font-size:20px;overflow-wrap:anywhere}
+  .kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 12px;font-size:14px;margin:14px 0}
+  .kv .k{color:var(--muted)}
+  .sect{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;margin:20px 0 8px}
+  .tl{border-left:2px solid var(--line);margin-left:6px;padding-left:16px}
+  .ev{position:relative;padding:0 0 14px}
+  .ev:before{content:"";position:absolute;left:-23px;top:4px;width:12px;height:12px;border-radius:50%;background:var(--card);border:2px solid var(--faint)}
+  .ev.blue:before{border-color:var(--blue)} .ev.green:before{border-color:var(--in)} .ev.orange:before{border-color:var(--out)} .ev.warn:before{border-color:#e0a800}
+  .ev .t{font-weight:600;font-size:14px} .ev .d{font-size:12.5px;color:var(--muted)}
+  .ev img{max-width:100%;max-height:240px;border-radius:8px;margin-top:6px;display:block}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .err{color:var(--danger);font-size:13px;min-height:1em;margin-top:6px}
+  .login{max-width:380px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .login input{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:4px}
+  .field{margin-bottom:12px} .field label{font-size:13px;font-weight:600}
+  @media(max-width:720px){ .row{grid-template-columns:1fr;gap:10px} .drawer{max-width:none} }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const SB_URL='https://iaxrqkoitrwurfxrxkfm.supabase.co';
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlheHJxa29pdHJ3dXJmeHJ4a2ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNDkzNzMsImV4cCI6MjEwODYyNTM3M30.QeiKV7gdU-YKnRkKY_lFsjVKxIW78K9S9l5uKeRJgX4';
+const CLOSET='../closet/';
+const STAGES=['Ordered','Shipped','At 1932','Jobsite'];
+const STAGE_COLORS=['#9a988f','#2f6fd1','#2e7d4f','#b45309'];
+
+const store={get:k=>{try{return localStorage.getItem('closet.'+k)}catch(_){return null}},set:(k,v)=>{try{localStorage.setItem('closet.'+k,v)}catch(_){}}};
+const S={pass:store.get('pass')||'', me:store.get('name')||'', rows:[], stage:null, project:'', q:'', sort:'recent', loaded:false, err:'',
+  closet:null, orders:null, sched:null, updates:[], martin:[], admin:(()=>{try{return sessionStorage.getItem('items.admin')||''}catch(_){return ''}})()};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const tight=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+
+async function rpc(fn,args){
+  const r=await fetch(`${SB_URL}/rest/v1/rpc/${fn}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+SB_KEY},body:JSON.stringify(args)});
+  const t=await r.text(); let b=null; try{b=t?JSON.parse(t):null}catch(_){b=t}
+  if(!r.ok){ const m=(b&&b.message)||'Something went wrong.'; const e=new Error(m==='bad_passcode'?'Wrong passcode.':m); e.badPass=m==='bad_passcode'; throw e; }
+  return b;
+}
+function fmtDate(iso){ if(!iso) return ''; const d=new Date(iso); if(isNaN(d)) return String(iso); const now=new Date();
+  const opt={month:'short',day:'numeric'}; if(d.getFullYear()!==now.getFullYear()) opt.year='numeric';
+  const hasTime=/T\d\d:/.test(String(iso)); return d.toLocaleDateString([],opt)+(hasTime?' '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''); }
+
+/* ---------- project names from the three apps, put into one form ---------- */
+let KNOWN=[];
+function canonProject(s){
+  if(!s) return '';
+  let x=String(s).split(/\s[-–]\s|-(?=\d)|,/)[0].trim();
+  for(const p of KNOWN){ if(x.toLowerCase()===p.toLowerCase() || x.toLowerCase().startsWith(p.toLowerCase()+' ')) return p; }
+  return x;
+}
+
+/* ---------- read the Martin lines from the schedule page ---------- */
+async function loadMartin(){
+  try{
+    const r=await fetch('../index.html',{cache:'no-store'}); const html=await r.text();
+    const doc=new DOMParser().parseFromString(html,'text/html');
+    const out=[];
+    doc.querySelectorAll('article.item-card[id^="row-"]').forEach(a=>{
+      const row=a.id.replace('row-','');
+      const sec=a.closest('section.room-section');
+      out.push({row:'row'+row, name:(a.querySelector('.card-desc')||{}).textContent||'', brand:(a.querySelector('.brand')||{}).textContent||'',
+        dealer:((a.querySelector('.dealer')||{}).textContent||'').replace(/^via\s*/i,''),
+        model:(a.querySelector('.spec-v--mono')||{}).textContent||'',
+        qty:Number(((a.querySelector('.price-qty')||{}).textContent||'').replace(/\D/g,''))||null,
+        room:sec?((sec.querySelector('h2')||{}).textContent||'').trim():''});
+    });
+    return out;
+  }catch(_){ return []; }
+}
+
+/* ---------- build one list from orders + schedule + closet ---------- */
+function onHandOf(itemId){ let n=0, out=0; for(const e of S.closet.log){ if(e.item_id!==itemId) continue; const q=Number(e.qty)||0;
+  if(e.type==='in'||e.type==='adjust') n+=q; else if(e.type==='out'){ n-=q; out+=q; } } return {n,out}; }
+function build(){
+  const C=S.closet, O=S.orders, SC=S.sched;
+  KNOWN=[...new Set(C.items.map(i=>i.project).filter(Boolean))].sort((a,b)=>b.length-a.length);
+  const ordProj={}; (O.projects||[]).forEach(p=>ordProj[p.id]=p.name);
+  const orderById={}; (O.orders||[]).forEach(o=>orderById[o.id]=o);
+  const rows=[];
+  const usedRows=new Set(), usedOrderItems=new Set();
+  const status=SC.status||{};
+  const pending={}; S.updates.filter(u=>u.state==='pending').forEach(u=>{(pending[u.item_id] ||= []).push(u)});
+
+  // order items by sku/model token for matching
+  const ordItems=(O.items||[]).map(i=>{ const o=orderById[i.order_id]||{}; return {...i, order:o, proj:canonProject(ordProj[i.project_id||o.project_id]||''), key:tight(i.sku)}; });
+  function matchOrder(text, project){
+    const t=tight(text); if(!t) return null;
+    return ordItems.find(i=>!usedOrderItems.has(i.id) && i.key && i.key.length>=5 && t.includes(i.key) && (!project||!i.proj||i.proj===project)) || null;
+  }
+  // schedule lines (Bellinger etc.) with model numbers
+  const schedItems=(SC.items||[]).map(s=>({...s, proj:canonProject((SC.projects||[]).find(p=>p.id===s.project)?.name||'')}));
+  const martinProj=canonProject((SC.projects||[]).find(p=>p.id==='martin-residence')?.name||'Martin');
+
+  // 1) closet items
+  for(const it of C.items){
+    const {n,out}=onHandOf(it.id);
+    const stage = n>0 ? 2 : (out>0 ? 3 : 2);
+    let sched=null;
+    if(it.sched_row){ usedRows.add(it.sched_row); sched={row:it.sched_row, project:it.sched_project, name:it.sched_name, status:status[it.sched_row]||'waiting'}; }
+    else {
+      const m=schedItems.find(s=>!usedRows.has(s.row) && s.model && tight(s.model).length>=5 && tight(it.name+' '+(it.barcode||'')).includes(tight(s.model)) && (!s.proj||s.proj===it.project));
+      if(m){ usedRows.add(m.row); sched={row:m.row, project:m.project, name:m.desc, status:status[m.row]||'waiting', guessed:true}; }
+    }
+    const ord=matchOrder(it.name+' '+(it.barcode||''), it.project); if(ord) usedOrderItems.add(ord.id);
+    rows.push({kind:'closet', id:'c:'+it.id, item:it, name:it.name, project:it.project, pin:it.pin, code:it.code, stage, onHand:n, out,
+      sched, ord, pending:pending[it.id]||[], when:lastEvent(it.id)||it.created_at,
+      search:[it.name,it.project,it.pin,it.code,it.barcode,it.notes,ord&&ord.order.vendor,ord&&ord.order.order_no].join(' ')});
+  }
+  // 2) schedule lines not in the closet app
+  const addSched=(s, name, project, extra)=>{
+    if(usedRows.has(s.row)) return; usedRows.add(s.row);
+    const st=status[s.row]||'waiting';
+    const stage= st==='onsite'?3 : st==='warehouse'?2 : 0;
+    const ord=matchOrder((s.model||'')+' '+name, project); if(ord) usedOrderItems.add(ord.id);
+    const shipped = stage===0 && ord && /ship/i.test(ord.status||ord.order.status||'');
+    rows.push({kind:'sched', id:'s:'+s.row, name, project, stage: shipped?1:stage, sched:{row:s.row, status:st, name}, schedInfo:extra, ord,
+      notInCloset: st==='warehouse', when: ord&&ord.order.updated_at || '', search:[name,project,s.model,extra.room,ord&&ord.order.vendor,ord&&ord.order.order_no].join(' ')});
+  };
+  schedItems.forEach(s=>addSched(s, (s.desc||'').split(/, from quote/i)[0], s.proj||'', {model:s.model, room:s.room, qty:s.qty, brand:s.brand}));
+  S.martin.forEach(m=>addSched(m, m.name, martinProj, {model:m.model, room:m.room, qty:m.qty, brand:m.brand, dealer:m.dealer}));
+  // 3) order items with no closet/schedule match
+  for(const i of ordItems){
+    if(usedOrderItems.has(i.id)) continue;
+    const st=(i.status||i.order.status||'').toLowerCase();
+    if(/return|cancel/.test(st)) continue;
+    const stage= /install/.test(st)?3 : /deliver/.test(st)?2 : /ship/.test(st)?1 : 0;
+    rows.push({kind:'order', id:'o:'+i.id, name:i.description, project:i.proj||'No project', stage, ord:i, delivered:/deliver/.test(st),
+      quoted:/quot/.test(st), when:i.order.updated_at||i.order.order_date, search:[i.description,i.sku,i.proj,i.order.vendor,i.order.order_no,i.order.tracking].join(' ')});
+  }
+  S.rows=rows;
+}
+function lastEvent(itemId){ const e=S.closet.log.find(x=>x.item_id===itemId); return e?e.at:null; }
+
+/* ---------- load ---------- */
+async function load(){
+  try{
+    const [c,o,sc,up,mart]=await Promise.all([
+      rpc('closet_state',{p_pass:S.pass}), rpc('ord_state',{p_pass:'open'}), rpc('closet_sched_rows',{p_pass:S.pass}),
+      rpc('closet_sched_updates_list',{p_pass:S.pass}).catch(()=>[]), S.martin.length?Promise.resolve(S.martin):loadMartin()]);
+    c.log=(c.log||[]).sort((a,b)=>new Date(b.at)-new Date(a.at));
+    S.closet=c; S.orders=o; S.sched=sc; S.updates=up||[]; S.martin=mart||[]; S.err='';
+    build(); S.loaded=true;
+  }catch(e){ if(e.badPass){ S.pass=''; render(); return; } S.err='Can’t reach the data right now. Check your connection.'; }
+  render();
+}
+
+/* ---------- views ---------- */
+function render(){
+  if(!S.pass){ renderLogin(); return; }
+  const app=$('#app');
+  if(!$('#main')){
+    app.innerHTML=`<header><div class="wrap top">
+        <span class="brandmark">Truax</span>
+        <nav class="apps"><a class="on" href="./">Items</a><a href="../">Schedule</a><a href="../orders/">Orders</a><a href="${CLOSET}">Closet</a></nav>
+        <a class="btn primary" href="${CLOSET}#scan">📷 Scan label</a><a class="btn" href="${CLOSET}#pin"># Enter code</a>
+      </div></header><main class="wrap" id="main"></main>`;
+  }
+  const m=$('#main');
+  if(!S.loaded){ m.innerHTML = S.err?`<div class="notice">${esc(S.err)}</div>`:'<div class="empty">Loading orders, schedule and closet…</div>'; return; }
+  const q=norm(S.q);
+  let base=S.rows.filter(r=>!S.project || r.project===S.project);
+  if(q) base=base.filter(r=>norm(r.search).includes(q));
+  const counts=[0,0,0,0]; base.forEach(r=>counts[r.stage]++);
+  const pend=S.rows.filter(r=>r.pending&&r.pending.length);
+  const notIn=S.rows.filter(r=>r.notInCloset || (r.kind==='order'&&r.delivered));
+  let list=base.filter(r=>S.stage==null || (S.stage==='pending'? r.pending&&r.pending.length : S.stage==='check'? (r.notInCloset||(r.kind==='order'&&r.delivered)) : r.stage===S.stage));
+  list.sort(S.sort==='name'?(a,b)=>a.name.localeCompare(b.name): S.sort==='project'?(a,b)=>(a.project||'').localeCompare(b.project||'')||a.name.localeCompare(b.name)
+    :(a,b)=>new Date(b.when||0)-new Date(a.when||0));
+  const projects={}; S.rows.forEach(r=>{ if(r.project) projects[r.project]=(projects[r.project]||0)+1; });
+  const projTabs=Object.keys(projects).sort((a,b)=>projects[b]-projects[a]);
+
+  m.innerHTML=`
+    <div class="stats">${STAGES.map((l,k)=>`<button class="stat ${S.stage===k?'on':''}" data-stage="${k}"><div class="n">${counts[k]}</div><div class="l"><span class="dot" style="background:${STAGE_COLORS[k]}"></span>${l}</div></button>`).join('')}</div>
+    ${pend.length?`<div class="alert">🔔 <b>${pend.length}</b>&nbsp;closet move${pend.length===1?'':'s'} waiting for your OK before the schedule updates.<button class="btn sm" data-stage="pending">Review</button></div>`:''}
+    ${notIn.length?`<div class="alert" style="background:var(--blue-soft);color:var(--blue);border-color:#cfdffa">📦 <b>${notIn.length}</b>&nbsp;item${notIn.length===1?' is':'s are'} marked delivered / 1932 but ${notIn.length===1?'isn’t':'aren’t'} in the closet app yet.<button class="btn sm" data-stage="check">Show them</button></div>`:''}
+    <div class="tabs"><button class="tab ${!S.project?'on':''}" data-proj="">All projects</button>${projTabs.map(p=>`<button class="tab ${S.project===p?'on':''}" data-proj="${esc(p)}">${esc(p)}<span class="c">${projects[p]}</span></button>`).join('')}</div>
+    <div class="tools">
+      <input type="search" id="q" placeholder="Search item, PO #, box code, vendor, model…" value="${esc(S.q)}">
+      <select id="sort"><option value="recent" ${S.sort==='recent'?'selected':''}>Most recent</option><option value="project" ${S.sort==='project'?'selected':''}>By project</option><option value="name" ${S.sort==='name'?'selected':''}>A–Z</option></select>
+      ${S.stage!=null?`<button class="btn sm" id="clr">Clear filter ✕</button>`:''}
+    </div>
+    <div class="list">${list.length?list.slice(0,400).map(rowHtml).join(''):'<div class="empty">Nothing here.</div>'}</div>`;
+  m.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>{ const v=b.dataset.stage; const k=/^\d$/.test(v)?Number(v):v; S.stage=S.stage===k?null:k; render(); }));
+  m.querySelectorAll('[data-proj]').forEach(b=>b.addEventListener('click',()=>{ S.project=b.dataset.proj; render(); }));
+  const qi=$('#q'); qi.addEventListener('input',e=>{ S.q=e.target.value; const p=e.target.selectionStart; render(); const n=$('#q'); n.focus(); try{n.setSelectionRange(p,p)}catch(_){} });
+  $('#sort').addEventListener('change',e=>{ S.sort=e.target.value; render(); });
+  const clr=$('#clr'); if(clr) clr.addEventListener('click',()=>{ S.stage=null; render(); });
+  m.querySelectorAll('.row').forEach(r=>r.addEventListener('click',()=>openDetail(r.dataset.id)));
+}
+function rowHtml(r){
+  const bits=[];
+  if(r.project) bits.push(esc(r.project));
+  if(r.kind==='closet'){
+    bits.push(r.onHand>0?`${r.onHand} at 1932`:`all out`);
+    if(r.item.packed&&r.onHand>1) bits.push(`📦 ${r.item.packed===1?'1 box':r.item.packed+' boxes'}`);
+  }
+  if(r.schedInfo&&r.schedInfo.room) bits.push(esc(r.schedInfo.room.replace(/\s+/g,' ').toLowerCase().replace(/(^|\s)\S/g,s=>s.toUpperCase())));
+  if(r.ord){ bits.push(esc(r.ord.order.vendor)+(r.ord.order.order_no?' · '+esc(r.ord.order.order_no):'')); if(r.stage===1&&r.ord.order.eta) bits.push('ETA '+fmtDate(r.ord.order.eta)); }
+  const chips=[];
+  if(r.pending&&r.pending.length) chips.push('<span class="chip warn">Needs approval</span>');
+  if(r.notInCloset) chips.push('<span class="chip blue">Not in closet app</span>');
+  if(r.kind==='order'&&r.delivered) chips.push('<span class="chip blue">Delivered · not scanned in</span>');
+  if(r.kind==='order'&&r.quoted) chips.push('<span class="chip gray">Quoted</span>');
+  return `<div class="row" data-id="${esc(r.id)}" tabindex="0">
+    <div><div class="nm">${r.pin?`<span class="pin">#${esc(r.pin)}</span>`:''}${esc(r.name||'(no description)')}${chips.join('')}</div><div class="sub">${bits.map(b=>`<span>${b}</span>`).join('')}</div></div>
+    <div><div class="bar">${STAGES.map((_,k)=>`<div class="seg ${k<r.stage?'done':k===r.stage?'cur':''}"></div>`).join('')}</div>
+    <div class="lbls">${STAGES.map((l,k)=>`<span class="${k===r.stage?'c':''}">${l}</span>`).join('')}</div></div></div>`;
+}
+
+/* ---------- detail drawer ---------- */
+function openDetail(id){
+  const r=S.rows.find(x=>x.id===id); if(!r) return;
+  const sc=document.createElement('div'); sc.className='scrim';
+  const ev=[];
+  if(r.ord){ const o=r.ord.order;
+    if(o.order_date) ev.push({at:o.order_date, c:'blue', t:`Ordered from ${o.vendor||'vendor'}`, d:[o.order_no&&('PO / order '+o.order_no), r.ord.qty&&('qty '+r.ord.qty)].filter(Boolean).join(' · ')});
+    if(o.tracking) ev.push({at:o.updated_at, c:'blue', t:'Shipped', d:`Tracking ${o.tracking}`, link:'https://www.google.com/search?q='+encodeURIComponent(o.tracking)});
+    if(/deliver/i.test(r.ord.status||o.status||'')) ev.push({at:o.eta||o.updated_at, c:'green', t:'Marked delivered in Order Tracker', d:''});
+  }
+  if(r.kind==='closet'){
+    S.closet.log.filter(e=>e.item_id===r.item.id).forEach(e=>{
+      const map={in:['green','Checked in at 1932'],out:['orange','Taken to jobsite'],move:['blue','Moved in closet'],adjust:['warn','Counted']};
+      const [c,t]=map[e.type]||['','Update'];
+      ev.push({at:e.at, c, t: e.type==='move'?`${t} → ${e.to_loc||''}`: e.type==='adjust'?`${t}: ${e.note}`:`${t} (${e.qty})`, d:[e.by_name&&('by '+e.by_name), e.type!=='adjust'&&e.note].filter(Boolean).join(' · '), photo:e.photo_id});
+    });
+  }
+  ev.sort((a,b)=>new Date(b.at||0)-new Date(a.at||0));
+  const kv=[];
+  kv.push(['Project', esc(r.project||'—')]);
+  kv.push(['Stage', `<b>${STAGES[r.stage]}</b>`]);
+  if(r.kind==='closet'){ kv.push(['In closet', `${r.onHand} on hand`+(r.item.packed&&r.onHand>1?` · ${r.item.packed===1?'all in 1 box':r.item.packed+' boxes'}`:'')]);
+    kv.push(['Box code', `<span class="pin">#${esc(r.pin)}</span> ${esc(r.code)}`]); }
+  if(r.schedInfo){ if(r.schedInfo.room) kv.push(['Room', esc(r.schedInfo.room)]); if(r.schedInfo.model) kv.push(['Model', esc(r.schedInfo.model)]); if(r.schedInfo.qty) kv.push(['Qty', esc(r.schedInfo.qty)]); }
+  if(r.sched) kv.push(['Schedule', `${{waiting:'Waiting',warehouse:'1932',onsite:'Onsite'}[r.sched.status]||esc(r.sched.status)}${r.sched.guessed?' <span class="chip gray">matched by model #</span>':''}`]);
+  if(r.ord){ const o=r.ord.order; kv.push(['Vendor', esc(o.vendor||'—')]); if(o.order_no) kv.push(['Order #', esc(o.order_no)]); if(o.eta) kv.push(['ETA', fmtDate(o.eta)]); if(o.tracking) kv.push(['Tracking', esc(o.tracking)]); }
+  sc.innerHTML=`<div class="drawer" role="dialog" aria-modal="true">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><h2>${r.pin?`<span class="pin">#${esc(r.pin)}</span>`:''}${esc(r.name)}</h2><button class="btn sm" data-x>✕</button></div>
+    <div class="bar" style="margin-top:12px">${STAGES.map((_,k)=>`<div class="seg ${k<r.stage?'done':k===r.stage?'cur':''}"></div>`).join('')}</div>
+    <div class="lbls">${STAGES.map((l,k)=>`<span class="${k===r.stage?'c':''}">${l}</span>`).join('')}</div>
+    <div class="kv">${kv.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>
+    <div class="acts">
+      ${r.kind==='closet'?`<a class="btn out" href="${CLOSET}#item-${esc(r.code)}">− Take out / ＋ Put back</a><a class="btn" href="${CLOSET}#item-${esc(r.code)}">Open in closet app</a>`:''}
+      ${(r.notInCloset||(r.kind==='order'&&r.delivered))?`<a class="btn primary" href="${CLOSET}#scan">📷 Scan it into the closet</a>`:''}
+      ${r.kind!=='order' && r.sched?`<a class="btn" href="../">Open schedule</a>`:''}
+      ${r.ord?`<a class="btn" href="../orders/">Open order</a>`:''}
+    </div>
+    ${r.pending&&r.pending.length?`<div class="sect">Waiting for your OK</div>${r.pending.map(u=>pendingHtml(u)).join('')}`:''}
+    <div class="sect">History</div>
+    ${ev.length?`<div class="tl">${ev.map(e=>`<div class="ev ${e.c}"><div class="t">${esc(e.t)}</div><div class="d">${esc(fmtDate(e.at))}${e.d?' · '+esc(e.d):''}${e.link?` · <a href="${esc(e.link)}" target="_blank" rel="noopener">track</a>`:''}</div>${e.photo?`<button class="btn sm" style="margin-top:6px" data-photo="${esc(e.photo)}">📷 Show photo</button>`:''}</div>`).join('')}</div>`:'<div class="sub">No history yet.</div>'}
+  </div>`;
+  document.body.appendChild(sc);
+  const close=()=>{ sc.remove(); document.removeEventListener('keydown',k); };
+  function k(e){ if(e.key==='Escape') close(); }
+  document.addEventListener('keydown',k);
+  sc.addEventListener('click',e=>{ if(e.target===sc) close(); });
+  sc.querySelector('[data-x]').addEventListener('click',close);
+  sc.querySelectorAll('[data-photo]').forEach(b=>b.addEventListener('click',async ()=>{
+    b.disabled=true; b.textContent='Loading…';
+    try{ const d=await rpc('closet_photo',{p_pass:S.pass,p_id:b.dataset.photo}); if(d){ const img=document.createElement('img'); img.src=d; img.alt='Box photo'; b.replaceWith(img); } else b.textContent='Photo not found'; }
+    catch(_){ b.textContent='Couldn’t load photo'; }
+  }));
+  sc.querySelectorAll('[data-decide]').forEach(b=>b.addEventListener('click',()=>decide(b.dataset.id,b.dataset.decide,b,sc)));
+}
+function pendingHtml(u){
+  const what = u.kind==='in' ? `${u.qty} checked in at 1932` : `${u.qty} taken to jobsite${u.on_hand_after>0?` (${u.on_hand_after} still at 1932)`:' (none left)'}`;
+  const st = u.kind==='in' ? '1932' : (u.on_hand_after===0 ? 'Onsite' : null);
+  return `<div class="alert" style="display:block">
+    <div><b>${esc(what)}</b> by ${esc(u.by_name||'someone')} · ${esc(fmtDate(u.at))}</div>
+    <div class="sub" style="color:inherit">Schedule line: ${esc(u.sched_name||u.sched_row)}</div>
+    <div class="acts" style="margin-top:8px">
+      ${st?`<button class="btn sm primary" data-decide="status" data-id="${esc(u.id)}">Add note + set ${st}</button>`:''}
+      <button class="btn sm" data-decide="note" data-id="${esc(u.id)}">Add note only</button>
+      <button class="btn sm" data-decide="dismiss" data-id="${esc(u.id)}">Dismiss</button>
+    </div><div class="err" data-err="${esc(u.id)}"></div></div>`;
+}
+async function decide(id, action, btn, sc){
+  let code=S.admin;
+  if(!code){ code=window.prompt ? (window.prompt('Approval code')||'') : ''; if(!code) return; }
+  btn.disabled=true;
+  try{
+    await rpc('closet_decide_update',{p_pass:S.pass,p_admin:code,p_id:id,p_action:action,p_by:S.me||'Amy'});
+    S.admin=code; try{sessionStorage.setItem('items.admin',code)}catch(_){}
+    sc.remove(); await load();
+  }catch(e){ btn.disabled=false; const el=sc.querySelector(`[data-err="${CSS.escape(id)}"]`); if(el) el.textContent=e.message; if(/code/i.test(e.message)){ S.admin=''; try{sessionStorage.removeItem('items.admin')}catch(_){} } }
+}
+
+/* ---------- login (shares the closet login on this device) ---------- */
+function renderLogin(msg){
+  $('#app').innerHTML=`<div class="wrap"><form class="login" id="lf"><h2 style="margin:0 0 4px">Truax Items</h2>
+    <div class="sub" style="margin-bottom:14px">Use the closet passcode. Your name goes on anything you log.</div>
+    <div class="field"><label>Passcode</label><input name="pass" type="password" required></div>
+    <div class="field"><label>Your name</label><input name="name" required maxlength="60" value="${esc(S.me)}"></div>
+    <div class="err" id="err">${esc(msg||'')}</div><button class="btn primary" style="width:100%;justify-content:center;margin-top:8px">Open</button></form></div>`;
+  $('#lf').addEventListener('submit',async e=>{ e.preventDefault(); const f=new FormData(e.target); const p=String(f.get('pass')).trim(), n=String(f.get('name')).trim();
+    try{ if(!(await rpc('closet_check',{p_pass:p}))){ $('#err').textContent='Wrong passcode.'; return; } S.pass=p; S.me=n; store.set('pass',p); store.set('name',n); $('#app').innerHTML=''; render(); load(); }
+    catch(x){ $('#err').textContent=x.message; } });
+}
+
+render(); if(S.pass) load();
+setInterval(()=>{ if(S.pass && !document.hidden && !document.querySelector('.scrim')) load(); }, 30000);
+</script>
+</body>
+</html>
